@@ -115,3 +115,4 @@ form.date button { padding: 6px 16px; font-size: 14px; }
 .filtres a.raccourci { margin-left: auto; background: var(--flash); color: #1a1a1a; text-decoration: none;
   padding: 7px 14px; border-radius: 999px; }
 .compte { color: var(--muted); font-size: 13px; margin: 0 0 14px 4px; }
+.pastille.grise { background: var(--violet-clair); color: var(--violet); }

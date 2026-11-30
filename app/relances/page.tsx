@@ -26,9 +26,8 @@ export default async function Relances({ searchParams }: { searchParams: Promise
   const [typeMsg, ...reste] = (msg ?? "").split(":");
   const texteMsg = reste.join(":");
   const sb = client();
-  const [{ data: attente }, { data: traitees }, { data: runs }] = await Promise.all([
+  const [{ data: attente }, { data: runs }] = await Promise.all([
     sb.from("relances").select("*").eq("statut", "a_valider").order("score", { ascending: false }),
-    sb.from("relances").select("*").neq("statut", "a_valider").order("traite_le", { ascending: false }).limit(20),
     sb.from("agent_runs").select("*").order("lance_le", { ascending: false }).limit(1),
   ]);
   const dernier = runs?.[0];
@@ -151,27 +150,7 @@ export default async function Relances({ searchParams }: { searchParams: Promise
         <div className="tableau"><div className="vide">Aucune relance en attente. Lance l'agent pour en préparer.</div></div>
       )}
 
-      {(traitees as Ligne[] | null)?.length ? (
-        <>
-          <h2>Déjà traitées</h2>
-          <div className="tableau">
-            <table>
-              <thead><tr><th>Client</th><th>Décision</th><th>Le</th><th>Tâche HubSpot</th><th>Objet</th></tr></thead>
-              <tbody>
-                {(traitees as Ligne[]).map((r) => (
-                  <tr key={r.id}>
-                    <td className="code">{r.code}</td>
-                    <td><span className={`statut ${r.statut === "validee" ? "suivi_normal" : "a_reconquerir"}`}>{r.statut === "validee" ? "Validée" : "Rejetée"}</span></td>
-                    <td className="num">{r.traite_le ? dateHeure(r.traite_le) : ""}</td>
-                    <td className="petit">{r.hubspot_tache_id ? `créée (${r.hubspot_tache_id})` : r.statut === "validee" ? "HubSpot non branché" : ""}</td>
-                    <td>{r.objet}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      ) : null}
+      <p className="note">Les relances déjà validées ou rejetées sont dans l'onglet <a href="/historique">Historique</a>.</p>
     </main>
   );
 }
