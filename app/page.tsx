@@ -1,5 +1,6 @@
 import { fichesClients, type Fiche } from "@/lib/donnees";
 import Entete from "./entete";
+import { PRIORITES, garderCode, garderPriorite, toutesRaisons } from "./filtres";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ function aTraiter(f: Fiche) {
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ vue?: string; date?: string }>;
+  searchParams: Promise<{ vue?: string; date?: string; q?: string; priorite?: string; raison?: string; tri?: string }>;
 }) {
   const sp = await searchParams;
   const aujourdhui = new Date().toISOString().slice(0, 10);
@@ -36,11 +37,20 @@ export default async function Page({
 
   const fiches = await fichesClients(dateRef);
   const reperes = fiches.filter(aTraiter);
-  const liste = fiches
-    .filter((f) =>
-      vue === "a_traiter" ? aTraiter(f) : vue === "tous" ? true : f.statut_client === vue,
-    )
-    .sort((a, b) => b.score - a.score || b.jours_depuis_achat - a.jours_depuis_achat);
+  const dansVue = fiches.filter((f) =>
+    vue === "a_traiter" ? aTraiter(f) : vue === "tous" ? true : f.statut_client === vue,
+  );
+  const q = sp.q?.trim() || undefined;
+  const tri = sp.tri === "montant" || sp.tri === "anciennete" ? sp.tri : "risque";
+  const liste = dansVue
+    .filter((f) => garderCode(q, f.code) && garderPriorite(sp.priorite, f.score) && (!sp.raison || f.raisons.includes(sp.raison)))
+    .sort((a, b) =>
+      tri === "montant" ? Number(b.montant_total) - Number(a.montant_total) || b.score - a.score
+      : tri === "anciennete" ? b.jours_depuis_achat - a.jours_depuis_achat
+      : b.score - a.score || b.jours_depuis_achat - a.jours_depuis_achat,
+    );
+  const raisons = toutesRaisons(dansVue.map((f) => f.raisons));
+  const filtre = Boolean(q || sp.priorite || sp.raison || tri !== "risque");
 
   const lien = (v: string) => `/?vue=${v}${dateRef !== aujourdhui ? `&date=${dateRef}` : ""}`;
 
@@ -74,9 +84,31 @@ export default async function Page({
         </form>
       </div>
 
+      <form className="filtres" method="get">
+        <input type="hidden" name="vue" value={vue} />
+        {dateRef !== aujourdhui && <input type="hidden" name="date" value={dateRef} />}
+        <input type="search" name="q" placeholder="🔍 Code client (ex. C-019)" defaultValue={q ?? ""} aria-label="Rechercher un client" />
+        <select name="priorite" defaultValue={sp.priorite ?? ""} aria-label="Priorité">
+          <option value="">Toutes les priorités</option>
+          {PRIORITES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+        <select name="raison" defaultValue={sp.raison ?? ""} aria-label="Raison">
+          <option value="">Toutes les raisons</option>
+          {raisons.map((r) => <option key={r} value={r}>{r}</option>)}
+        </select>
+        <select name="tri" defaultValue={tri} aria-label="Trier par">
+          <option value="risque">Trier : risque le plus élevé</option>
+          <option value="montant">Trier : plus gros chiffre d'affaires</option>
+          <option value="anciennete">Trier : dernier achat le plus ancien</option>
+        </select>
+        <button className="principal" type="submit">Filtrer</button>
+        {filtre && <a className="effacer" href={lien(vue)}>Effacer</a>}
+      </form>
+      <p className="compte">{liste.length} client{liste.length > 1 ? "s" : ""} affiché{liste.length > 1 ? "s" : ""}{filtre ? ` sur ${dansVue.length}` : ""}</p>
+
       <div className="tableau">
         {liste.length === 0 ? (
-          <div className="vide">Aucun client dans cette vue.</div>
+          <div className="vide">Aucun client ne correspond à ces filtres.</div>
         ) : (
           <table>
             <thead>
