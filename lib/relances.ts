@@ -25,7 +25,7 @@ function moisAnnee(d: string) {
 
 function nomChallenge(f: Fiche) {
   if (f.derniere_saison) return `votre challenge ${f.derniere_saison.replace(/ \(.*\)$/, "")}`;
-  return "votre challenge Biped";
+  return "un challenge sportif et solidaire";
 }
 
 export function choisirModele(f: Fiche): Modele {
@@ -51,7 +51,7 @@ export function redigerRelance(f: Fiche): Relance {
     case "bilan_saison":
       return {
         modele,
-        objet: `Le bilan de ${challenge} et la suite`,
+        objet: "Le bilan de votre dernier challenge et la suite",
         texte: `${debut}\n\nEn ${quand}, vous avez choisi Biped pour ${challenge}. Nous n'avons pas encore pris le temps d'en faire le bilan ensemble : participation, ce qui a plu, ce qu'on peut améliorer.\n\n${prochaine}\n\nJe vous propose un court échange pour faire ce bilan et voir si vous souhaitez reconduire. ${fin}`,
       };
     case "reconquete":
