@@ -2,7 +2,8 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { lancerAgent } from "@/lib/agent";
-import { client } from "@/lib/donnees";
+import { client, fichesClients } from "@/lib/donnees";
+import { redigerRelance, verifierChiffres } from "@/lib/relances";
 import { creerTacheHubspot } from "@/lib/hubspot";
 
 export async function lancerAgentAction() {
@@ -47,4 +48,24 @@ export async function rejeterRelance(formData: FormData) {
     .eq("statut", "a_valider");
   revalidatePath("/relances");
   redirect(`/relances?msg=${encodeURIComponent("ok:Relance rejetée.")}`);
+}
+
+// Alerte anniversaire : prépare la relance d'un client (même rédaction et même vérification que l'agent).
+export async function preparerRelanceAnniversaire(formData: FormData) {
+  const code = String(formData.get("code") ?? "");
+  const sb = client();
+  const { data: deja } = await sb.from("relances").select("id").eq("code", code).eq("statut", "a_valider").limit(1);
+  if (!deja?.length) {
+    const fiche = (await fichesClients(new Date().toISOString().slice(0, 10))).find((f) => f.code === code);
+    if (!fiche) redirect(`/relances?msg=${encodeURIComponent(`erreur:Client ${code} introuvable.`)}`);
+    const r = redigerRelance(fiche);
+    const { error } = await sb.from("relances").insert({
+      code, score: fiche.score, raisons: [...fiche.raisons, "Anniversaire du dernier challenge"],
+      statut_client: fiche.statut_client, modele: r.modele, objet: r.objet, texte: r.texte,
+      verification: verifierChiffres(r, fiche),
+    });
+    if (error) redirect(`/relances?msg=${encodeURIComponent(`erreur:${error.message}`)}`);
+  }
+  revalidatePath("/anniversaires");
+  redirect(`/relances?q=${encodeURIComponent(code)}&msg=${encodeURIComponent(`ok:Relance de ${code} prête : relis-la puis valide.`)}`);
 }
