@@ -19,7 +19,10 @@ const MODELES: Record<string, string> = {
 
 const dateHeure = (d: string) => new Date(d).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Paris" });
 
-export default async function Relances() {
+export default async function Relances({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  const { msg } = await searchParams;
+  const [typeMsg, ...reste] = (msg ?? "").split(":");
+  const texteMsg = reste.join(":");
   const sb = client();
   const [{ data: attente }, { data: traitees }, { data: runs }] = await Promise.all([
     sb.from("relances").select("*").eq("statut", "a_valider").order("score", { ascending: false }),
@@ -36,6 +39,8 @@ export default async function Relances() {
         L'agent rédige, le commercial décide. Rien ne part sans validation : valider crée la tâche de relance dans
         HubSpot, rejeter l'écarte.
       </p>
+
+      {msg ? <div className={`bandeau ${typeMsg === "erreur" ? "erreur" : "ok"}`} role="status">{texteMsg}</div> : null}
 
       <section className="journal">
         <div>

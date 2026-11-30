@@ -18,10 +18,16 @@ export async function creerTacheHubspot(p: { code: string; objet: string; texte:
         hs_task_status: "NOT_STARTED",
         hs_task_priority: p.score >= 70 ? "HIGH" : "MEDIUM",
         hs_task_type: "EMAIL",
+        // Assigne la tâche au commercial si HUBSPOT_OWNER_ID est renseigné (sinon elle est « non assignée »)
+        ...(process.env.HUBSPOT_OWNER_ID ? { hubspot_owner_id: process.env.HUBSPOT_OWNER_ID } : {}),
       },
     }),
   });
-  if (!res.ok) throw new Error(`HubSpot a refusé la tâche (${res.status})`);
+  if (!res.ok) {
+    const detail = await res.text();
+    console.error("HubSpot", res.status, detail);
+    throw new Error(`HubSpot a refusé la tâche (erreur ${res.status}${res.status === 403 ? " : droits du jeton insuffisants" : ""})`);
+  }
   const json = (await res.json()) as { id: string };
   return json.id;
 }

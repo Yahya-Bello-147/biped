@@ -67,3 +67,6 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .carte input, .carte textarea { font: inherit; width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
 .carte textarea { resize: vertical; line-height: 1.45; }
 .boutons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.bandeau { padding: 12px 16px; border-radius: 10px; margin-bottom: 16px; font-weight: 500; }
+.bandeau.ok { background: var(--accent-soft); color: var(--ok); border: 1px solid var(--accent); }
+.bandeau.erreur { background: var(--crit-soft); color: var(--crit); border: 1px solid var(--crit); }
