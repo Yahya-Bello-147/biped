@@ -1,0 +1,8 @@
+node_modules
+.next
+.env*
+*.tsbuildinfo
+next-env.d.ts
+# Ne jamais committer la table de correspondance des noms
+**/correspondance_PRIVE.csv
+**/sortie/
