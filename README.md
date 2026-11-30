@@ -17,9 +17,9 @@ Projet `biped-agent` (Paris). Tables : clients, achats, interactions, agent_runs
 La fonction SQL `fiches_clients(date)` fait le repérage et le score. Elle accepte une date passée :
 c'est elle qui sert au test sur le passé (ex. `2025-12-01`).
 
-Score sur 100 (v2, 30/11) : aucune action prévue 30, pas de contact depuis 6 mois 25, petit achat
-(300 € ou moins) 20, un seul interlocuteur 15, pas de bilan dans les 6 mois après l'achat 10.
-Test au 01/12/2025 : 17 des 21 clients notés 60 ou plus sont bien partis (13 sur 15 en v1).
+Score sur 100 (v3, 30/11) : aucune action prévue 35, pas de contact depuis 6 mois 30, petit achat
+(300 € ou moins) 25, pas de bilan dans les 6 mois après l'achat 10. Risque élevé à partir de 70.
+Test au 01/12/2025 : 17 des 21 clients notés 70 ou plus sont bien partis.
 
 ## 3. Mettre en ligne (Vercel)
 

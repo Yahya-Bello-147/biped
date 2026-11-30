@@ -91,7 +91,7 @@ export default async function Page({
                   <td className="num">{date(f.dernier_achat)}<div className="petit">il y a {mois(f.jours_depuis_achat)} mois · {f.derniere_saison ?? f.derniere_offre}</div></td>
                   <td className="num">{euros(Number(f.montant_total))}</td>
                   <td>
-                    <div className={`score ${f.score >= 60 ? "haut" : f.score >= 40 ? "moyen" : ""}`}>
+                    <div className={`score ${f.score >= 70 ? "haut" : f.score >= 40 ? "moyen" : ""}`}>
                       <div className="piste"><div className="rempli" style={{ width: `${f.score}%` }} /></div>
                       <b>{f.score}</b>
                     </div>
@@ -105,8 +105,8 @@ export default async function Page({
       </div>
 
       <p className="note">
-        Score de risque sur 100 : aucune action prévue 30, pas de contact depuis 6 mois 25, petit achat (300 € ou
-        moins) 20, un seul interlocuteur 15, pas de bilan après le challenge 10. Données pseudonymisées : la
+        Score de risque sur 100 : aucune action prévue 35, pas de contact depuis 6 mois 30, petit achat (300 € ou
+        moins) 25, pas de bilan après le challenge 10. Risque élevé à partir de 70. Données pseudonymisées : la
         correspondance entre codes et noms reste sur le poste de Biped.
       </p>
     </main>
