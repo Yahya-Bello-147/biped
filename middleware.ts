@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 // Protège tout l'outil : sans identifiant, personne ne voit les fiches clients.
+// /api/agent est exclu : il a sa propre protection (CRON_SECRET) pour le lancement du lundi.
 export function middleware(req: NextRequest) {
   const user = process.env.ACCES_UTILISATEUR;
   const pass = process.env.ACCES_MOT_DE_PASSE;
@@ -18,4 +19,4 @@ export function middleware(req: NextRequest) {
   });
 }
 
-export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };
+export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico|api/agent).*)"] };

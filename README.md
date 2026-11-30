@@ -30,5 +30,18 @@ Importer le dépôt GitHub dans Vercel, puis ajouter les variables d'environneme
 | SUPABASE_URL | `https://tybjtyrodwxylbgghsla.supabase.co` |
 | SUPABASE_SERVICE_ROLE_KEY | Supabase > Project Settings > API Keys > service_role (secret) |
 | ACCES_UTILISATEUR / ACCES_MOT_DE_PASSE | À choisir : identifiant demandé à l'ouverture de l'outil |
+| CRON_SECRET | Une longue chaîne aléatoire : protège le lancement automatique du lundi |
+| HUBSPOT_TOKEN | Optionnel : jeton d'application privée HubSpot (portail de test) pour créer les tâches |
 
 La clé service_role reste côté serveur (Vercel), elle n'est jamais envoyée au navigateur ni commitée.
+
+## 4. Ce que fait l'agent à chaque passage (lundi 7h, ou bouton « Lancer l'agent »)
+
+1. Lit les fiches clients (Supabase).
+2. Repère les clients à 9 mois ou plus de leur dernier achat sans action prévue.
+3. Calcule le score de risque et ses raisons.
+4. Rédige la relance avec l'un des 4 modèles (bilan + prochaine édition, reconquête, élargir à plus d'équipes,
+   prochaine édition), remplis uniquement avec les faits de la fiche. Chaque nombre du texte est comparé à la
+   fiche : une relance avec un chiffre inconnu est bloquée.
+5. Met la relance dans la file `/relances`. Le commercial modifie, valide (création de la tâche HubSpot) ou rejette.
+   L'agent n'envoie jamais d'e-mail lui-même.

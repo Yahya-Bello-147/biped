@@ -1,4 +1,5 @@
 import { fichesClients, type Fiche } from "@/lib/donnees";
+import Entete from "./entete";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,7 @@ export default async function Page({
 
   return (
     <main>
+      <Entete actif="clients" />
       <h1>Agent de fidélisation Biped</h1>
       <p className="sous-titre">
         Situation au {date(dateRef)}. L'agent repère les clients dont le dernier achat date de 9 mois ou plus et
