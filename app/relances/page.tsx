@@ -1,7 +1,7 @@
 import { client } from "@/lib/donnees";
 import Entete from "../entete";
 import { PRIORITES, garderCode, garderPriorite, toutesRaisons } from "../filtres";
-import { lancerAgentAction, rejeterRelance, validerRelance } from "../actions";
+import { envoyerRecapAction, lancerAgentAction, rejeterRelance, validerRelance } from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -72,10 +72,15 @@ export default async function Relances({ searchParams }: { searchParams: Promise
             <p className="petit">L'agent n'a pas encore tourné.</p>
           )}
         </div>
-        <form action={lancerAgentAction}>
-          <button className="principal" type="submit">Lancer l'agent maintenant</button>
-          <div className="petit">Il tourne aussi seul chaque lundi à 7h.</div>
-        </form>
+        <div className="actions-agent">
+          <form action={lancerAgentAction}>
+            <button className="principal" type="submit">Lancer l'agent maintenant</button>
+          </form>
+          <form action={envoyerRecapAction}>
+            <button type="submit">Envoyer le mail récap</button>
+          </form>
+          <div className="petit">Chaque lundi à 7h, l'agent tourne seul puis envoie ce mail au commercial.</div>
+        </div>
       </section>
 
       {toutes.length > 0 && (

@@ -133,3 +133,4 @@ a.bouton.principal { background: var(--violet); color: #fff; }
 .kpis-anniv .kpi:first-child { background: var(--violet); color: #fff; }
 .kpis-anniv .kpi:first-child .l { color: var(--violet-clair); }
 @media (max-width: 760px) { .alerte-carte { grid-template-columns: 1fr; } .action-alerte { text-align: left; } .action-alerte form { justify-items: start; } }
+.actions-agent { display: grid; gap: 8px; justify-items: end; } .actions-agent button { width: 100%; }

@@ -5,6 +5,7 @@ import { lancerAgent } from "@/lib/agent";
 import { client, fichesClients } from "@/lib/donnees";
 import { redigerRelance, verifierChiffres } from "@/lib/relances";
 import { creerTacheHubspot } from "@/lib/hubspot";
+import { envoyerRecap } from "@/lib/mail";
 
 export async function lancerAgentAction() {
   const { runId } = await lancerAgent("manuel");
@@ -68,4 +69,9 @@ export async function preparerRelanceAnniversaire(formData: FormData) {
   }
   revalidatePath("/anniversaires");
   redirect(`/relances?q=${encodeURIComponent(code)}&msg=${encodeURIComponent(`ok:Relance de ${code} prête : relis-la puis valide.`)}`);
+}
+
+export async function envoyerRecapAction() {
+  const r = await envoyerRecap().catch((e) => ({ ok: false, message: String(e) }));
+  redirect(`/relances?msg=${encodeURIComponent(`${r.ok ? "ok" : "erreur"}:${r.message}`)}`);
 }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { lancerAgent } from "@/lib/agent";
+import { envoyerRecap } from "@/lib/mail";
 
 // Appelé par Vercel Cron chaque lundi (voir vercel.json). Protégé par CRON_SECRET.
 export async function GET(req: NextRequest) {
@@ -8,5 +9,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ erreur: "non autorisé" }, { status: 401 });
   }
   const res = await lancerAgent("cron");
-  return NextResponse.json(res);
+  // Après le passage de l'agent : mail récap au commercial (jamais aux clients)
+  const mail = await envoyerRecap().catch((e) => ({ ok: false, message: String(e) }));
+  return NextResponse.json({ ...res, mail });
 }
