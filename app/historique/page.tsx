@@ -1,12 +1,12 @@
 import { client } from "@/lib/donnees";
 import Entete from "../entete";
-import { garderCode } from "../filtres";
+import { RAISONS_REJET, garderCode } from "../filtres";
 
 export const dynamic = "force-dynamic";
 
 type Ligne = {
   id: number; code: string; score: number; statut_client: string; modele: string | null; objet: string | null;
-  statut: string; traite_le: string | null; hubspot_tache_id: string | null;
+  statut: string; traite_le: string | null; hubspot_tache_id: string | null; raison_rejet: string | null;
 };
 
 const MODELES: Record<string, string> = {
@@ -18,15 +18,17 @@ const MODELES: Record<string, string> = {
 
 const dateHeure = (d: string) => new Date(d).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Paris" });
 
-export default async function Historique({ searchParams }: { searchParams: Promise<{ q?: string; decision?: string }> }) {
+export default async function Historique({ searchParams }: { searchParams: Promise<{ q?: string; decision?: string; raison?: string }> }) {
   const sp = await searchParams;
   const { data } = await client().from("relances").select("*").neq("statut", "a_valider").order("traite_le", { ascending: false }).limit(500);
   const toutes = (data as Ligne[] | null) ?? [];
   const q = sp.q?.trim() || undefined;
   const decision = sp.decision === "validee" || sp.decision === "rejetee" ? sp.decision : undefined;
-  const liste = toutes.filter((r) => garderCode(q, r.code) && (!decision || r.statut === decision));
+  const liste = toutes.filter((r) => garderCode(q, r.code) && (!decision || r.statut === decision) && (!sp.raison || r.raison_rejet === sp.raison));
+  const rejets = toutes.filter((r) => r.statut === "rejetee");
+  const parRaison = [...RAISONS_REJET, null].map((x) => ({ raison: x ?? "Non précisée", n: rejets.filter((r) => (r.raison_rejet ?? null) === x).length })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
   const nbValidees = toutes.filter((r) => r.statut === "validee").length;
-  const filtre = Boolean(q || decision);
+  const filtre = Boolean(q || decision || sp.raison);
 
   return (
     <main>
@@ -40,12 +42,25 @@ export default async function Historique({ searchParams }: { searchParams: Promi
         <div className="kpi"><div className="v">{toutes.length - nbValidees}</div><div className="l">rejetées</div></div>
       </section>
 
+      {parRaison.length > 0 && (
+        <div className="bloc-raisons">
+          <strong>Pourquoi les relances sont rejetées</strong>
+          <div className="raisons" style={{ marginTop: 8 }}>
+            {parRaison.map((x) => <span key={x.raison}>{x.raison} : {x.n}</span>)}
+          </div>
+        </div>
+      )}
+
       <form className="filtres" method="get">
         <input type="search" name="q" placeholder="🔍 Code client (ex. C-019)" defaultValue={q ?? ""} aria-label="Rechercher un client" />
         <select name="decision" defaultValue={decision ?? ""} aria-label="Décision">
           <option value="">Validées et rejetées</option>
           <option value="validee">Validées seulement</option>
           <option value="rejetee">Rejetées seulement</option>
+        </select>
+        <select name="raison" defaultValue={sp.raison ?? ""} aria-label="Raison du rejet">
+          <option value="">Toutes les raisons de rejet</option>
+          {RAISONS_REJET.map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
         <button className="principal" type="submit">Filtrer</button>
         {filtre && <a className="effacer" href="/historique">Effacer</a>}
@@ -57,7 +72,7 @@ export default async function Historique({ searchParams }: { searchParams: Promi
           <div className="vide">{toutes.length ? "Aucune relance ne correspond à ces filtres." : "Aucune relance traitée pour l'instant."}</div>
         ) : (
           <table>
-            <thead><tr><th>Client</th><th>Décision</th><th>Le</th><th>Risque</th><th>Type de relance</th><th>Tâche HubSpot</th><th>Objet</th></tr></thead>
+            <thead><tr><th>Client</th><th>Décision</th><th>Le</th><th>Risque</th><th>Type de relance</th><th>Raison du rejet</th><th>Tâche HubSpot</th><th>Objet</th></tr></thead>
             <tbody>
               {liste.map((r) => (
                 <tr key={r.id}>
@@ -66,6 +81,7 @@ export default async function Historique({ searchParams }: { searchParams: Promi
                   <td className="num">{r.traite_le ? dateHeure(r.traite_le) : ""}</td>
                   <td className="num">{r.score}/100</td>
                   <td className="petit">{MODELES[r.modele ?? ""] ?? r.modele}</td>
+                  <td className="petit">{r.statut === "rejetee" ? (r.raison_rejet ?? "Non précisée") : ""}</td>
                   <td className="petit">{r.hubspot_tache_id ? `créée (${r.hubspot_tache_id})` : r.statut === "validee" ? "HubSpot non branché" : ""}</td>
                   <td>{r.objet}</td>
                 </tr>

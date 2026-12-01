@@ -42,13 +42,15 @@ export async function validerRelance(formData: FormData) {
 
 export async function rejeterRelance(formData: FormData) {
   const id = Number(formData.get("id"));
+  const raison = String(formData.get("raison_rejet") ?? "").trim();
+  if (!raison) redirect(`/relances?msg=${encodeURIComponent("erreur:Choisis la raison du rejet avant de cliquer sur Rejeter.")}`);
   await client()
     .from("relances")
-    .update({ statut: "rejetee", traite_le: new Date().toISOString() })
+    .update({ statut: "rejetee", traite_le: new Date().toISOString(), raison_rejet: raison })
     .eq("id", id)
     .eq("statut", "a_valider");
   revalidatePath("/relances");
-  redirect(`/relances?msg=${encodeURIComponent("ok:Relance rejetée.")}`);
+  redirect(`/relances?msg=${encodeURIComponent(`ok:Relance rejetée (raison : ${raison}).`)}`);
 }
 
 // Alerte anniversaire : prépare la relance d'un client (même rédaction et même vérification que l'agent).

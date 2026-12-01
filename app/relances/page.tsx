@@ -1,6 +1,6 @@
 import { client } from "@/lib/donnees";
 import Entete from "../entete";
-import { PRIORITES, garderCode, garderPriorite, toutesRaisons } from "../filtres";
+import { PRIORITES, RAISONS_REJET, garderCode, garderPriorite, toutesRaisons } from "../filtres";
 import { envoyerRecapAction, lancerAgentAction, rejeterRelance, validerRelance } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -145,7 +145,13 @@ export default async function Relances({ searchParams }: { searchParams: Promise
                 <textarea id={`t${r.id}`} name="texte" rows={10} defaultValue={r.texte ?? ""} />
                 <div className="boutons">
                   <button className="principal" formAction={validerRelance} disabled={bloquee}>Valider et créer la tâche</button>
-                  <button formAction={rejeterRelance}>Rejeter</button>
+                  <span className="rejet">
+                    <select name="raison_rejet" defaultValue="" aria-label="Raison du rejet">
+                      <option value="">Raison si rejet…</option>
+                      {RAISONS_REJET.map((x) => <option key={x} value={x}>{x}</option>)}
+                    </select>
+                    <button formAction={rejeterRelance}>Rejeter</button>
+                  </span>
                 </div>
               </form>
             </article>

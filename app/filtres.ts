@@ -12,3 +12,7 @@ export const garderCode = (q: string | undefined, code: string) =>
   !q ? true : code.toLowerCase().replace(/\s/g, "").includes(q.toLowerCase().replace(/\s/g, ""));
 
 export const toutesRaisons = (listes: string[][]) => [...new Set(listes.flat())].sort();
+
+export const RAISONS_REJET = [
+  "Budget", "Changement d'interlocuteur", "Mauvais moment (calendrier)", "Déjà contacté", "Client perdu ou fermé", "Autre",
+] as const;
