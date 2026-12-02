@@ -3,7 +3,8 @@ import { DELAI_RESULTAT, aSuivre, fichesEtDecisions } from "@/lib/signaux";
 import { anniversaires, IDEAL_MIN } from "@/lib/anniversaires";
 import Entete from "./entete";
 import { PRIORITES, RAISONS_REFUS, RAISONS_REJET, garderCode, garderPriorite, toutesRaisons } from "./filtres";
-import { envoyerRecapAction, lancerAgentAction, noterResultat, preparerRelanceAnniversaire, rejeterRelance, validerRelance } from "./actions";
+import { confirmerReponse, corrigerReponse, envoyerRecapAction, envoyerRelanceTest, lancerAgentAction, lireReponsesAction, noterResultat, preparerRelanceAnniversaire, rejeterRelance, validerRelance } from "./actions";
+import { AUTO_CONFIRME_APRES, SANS_REPONSE_APRES, boiteConfiguree, type Envoi } from "@/lib/boite";
 import { Badges, LigneSignal, versResume } from "./signaux-ui";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,42 @@ const raisonsCourtes = (raisons: string[]) =>
   raisons.filter((x) => !x.startsWith("Aucune action prévue")).slice(0, 2).map((x) => x.charAt(0).toLowerCase() + x.slice(1)).join(", ");
 const niveau = (s: number) => (s >= 70 ? "r1" : s >= 40 ? "r2" : "r3");
 
+const NOMS_RESULTAT: Record<string, string> = { rachat: "A racheté", interesse: "Intéressé", refus: "Refus", sans_reponse: "Pas de réponse", incompris: "Pas compris" };
+const CLASSE_RESULTAT: Record<string, string> = { rachat: "ok", interesse: "int", refus: "no", sans_reponse: "nr", incompris: "nr" };
+
+// Les 4 réponses possibles (même écran pour noter à la main ou corriger Rebond)
+function Choix({ id, action, aujourdhui }: { id: number; action: (f: FormData) => Promise<void>; aujourdhui: string }) {
+  return (
+    <span className="choix">
+      <form action={action}><input type="hidden" name="id" value={id} /><input type="hidden" name="resultat" value="rachat" />
+        <button className="res ok" type="submit">✓ A racheté</button></form>
+      <details className="res-plus">
+        <summary className="res int">↻ Intéressé</summary>
+        <form action={action} className="res-boite">
+          <input type="hidden" name="id" value={id} /><input type="hidden" name="resultat" value="interesse" />
+          <label>Rappeler le client le <input type="date" name="rappel" required min={aujourdhui} /></label>
+          <button className="principal" type="submit">Enregistrer</button>
+          <span className="petit">Rebond le remet dans « À valider » une semaine avant.</span>
+        </form>
+      </details>
+      <details className="res-plus">
+        <summary className="res no">✕ Refus</summary>
+        <form action={action} className="res-boite">
+          <input type="hidden" name="id" value={id} /><input type="hidden" name="resultat" value="refus" />
+          <select name="raison" required defaultValue="" aria-label="Raison du refus">
+            <option value="" disabled>Raison du refus…</option>
+            {RAISONS_REFUS.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+          <button className="principal" type="submit">Enregistrer</button>
+          <span className="petit">Pas de relance avant 6 mois.</span>
+        </form>
+      </details>
+      <form action={action}><input type="hidden" name="id" value={id} /><input type="hidden" name="resultat" value="sans_reponse" />
+        <button className="res nr" type="submit">Pas de réponse</button></form>
+    </span>
+  );
+}
+
 export default async function CetteSemaine({
   searchParams,
 }: {
@@ -45,13 +82,20 @@ export default async function CetteSemaine({
   const [typeMsg, ...reste] = (sp.msg ?? "").split(":");
   const aujourdhui = new Date().toISOString().slice(0, 10);
   const sb = client();
-  const [{ data: attente }, { data: validees }, { data: runs }, tous, annivs] = await Promise.all([
+  const [{ data: attente }, { data: validees }, { data: runs }, tous, annivs, { data: envoisData }] = await Promise.all([
     sb.from("relances").select("*").eq("statut", "a_valider").order("score", { ascending: false }),
     sb.from("relances").select("id, code, modele, traite_le, resultat").eq("statut", "validee").order("traite_le", { ascending: true }),
     sb.from("agent_runs").select("*").order("lance_le", { ascending: false }).limit(1),
     fichesEtDecisions(aujourdhui),
     anniversaires(aujourdhui).catch(() => []),
+    sb.from("envois").select("*").order("envoye_le", { ascending: false }).limit(200),
   ]);
+  const envois = (envoisData as Envoi[] | null) ?? [];
+  const propositions = envois.filter((e) => e.statut === "propose").sort((a, b) => (a.reponse_le ?? "").localeCompare(b.reponse_le ?? ""));
+  const enAttenteReponse = envois.filter((e) => e.statut === "envoye");
+  const recents = envois.filter((e) => ["confirme", "corrige", "auto"].includes(e.statut)).slice(0, 5);
+  const suiviesParRebond = new Set(envois.map((e) => e.relance_id).filter(Boolean));
+  const boite = boiteConfiguree();
 
   // La file suit la décision du jour : un client en pause n'y est pas, il est dans « L'agent attend ».
   const decisionDe = new Map(tous.map((x) => [x.fiche.code, x.decision]));
@@ -66,7 +110,8 @@ export default async function CetteSemaine({
   // Résultats : relances validées il y a 7 jours ou plus dont on ne connaît pas encore la réponse
   const limite = new Date(Date.now() - DELAI_RESULTAT * 86400000).toISOString();
   const envoyees = validees ?? [];
-  const aNoter = envoyees.filter((r) => !r.resultat && r.traite_le && r.traite_le <= limite);
+  // Celles envoyées depuis la boîte de Rebond sont lues par Rebond, pas besoin de les noter à la main.
+  const aNoter = envoyees.filter((r) => !r.resultat && r.traite_le && r.traite_le <= limite && !suiviesParRebond.has(r.id));
   const montantDe = new Map(tous.map((x) => [x.fiche.code, Number(x.fiche.dernier_montant) || 0]));
   const revenus = [...new Set(envoyees.filter((r) => r.resultat === "rachat").map((r) => r.code as string))];
   const compte = (k: string) => envoyees.filter((r) => r.resultat === k).length;
@@ -83,7 +128,7 @@ export default async function CetteSemaine({
 
   const tuiles: { id: Liste; v: number; l: string; s: string }[] = [
     { id: "valider", v: relances.length, l: "À valider", s: nbHaute ? `relances prêtes, ${nbHaute} en priorité haute` : "relances prêtes" },
-    { id: "resultats", v: aNoter.length, l: "Résultat à noter", s: `relances validées il y a ${DELAI_RESULTAT} jours ou plus` },
+    { id: "resultats", v: propositions.length + aNoter.length, l: "Réponses clients", s: propositions.length ? `${propositions.length} lue${propositions.length > 1 ? "s" : ""} par Rebond, à confirmer` : "lues par Rebond ou à noter" },
     { id: "attend", v: attendus.length, l: "L'agent attend", s: "contact récent ou rappel promis" },
     { id: "anniv", v: annivMaintenant.length, l: "Anniversaires proches", s: "dans 8 semaines ou moins" },
   ];
@@ -192,9 +237,16 @@ export default async function CetteSemaine({
                     <input id={`o${r.id}`} name="objet" defaultValue={r.objet ?? ""} />
                     <label className="petit" htmlFor={`t${r.id}`}>Message (modifiable avant validation)</label>
                     <textarea id={`t${r.id}`} name="texte" rows={9} defaultValue={r.texte ?? ""} />
+                    {boite && (
+                      <div className="envoi-rebond">
+                        <span className="petit">Facultatif : pour que Rebond envoie ce message et lise la réponse (non enregistré)</span>
+                        <input name="prenom" placeholder="Prénom du client" aria-label="Prénom du client" />
+                        <input name="adresse" type="email" placeholder="E-mail du client" aria-label="E-mail du client" />
+                      </div>
+                    )}
                     {bloquee && <div className="badge rouge">Bloquée : chiffre non vérifié ({r.verification?.inconnus.join(", ")})</div>}
                     <div className="boutons">
-                      <button className="principal" formAction={validerRelance} disabled={bloquee}>✓ Valider et créer la tâche HubSpot</button>
+                      <button className="principal" formAction={validerRelance} disabled={bloquee}>✓ Valider{boite ? " (et envoyer si e-mail rempli)" : " et créer la tâche HubSpot"}</button>
                       <span className="rejet">
                         <select name="raison_rejet" defaultValue="" aria-label="Raison du rejet">
                           <option value="">Raison du rejet…</option>
@@ -214,41 +266,82 @@ export default async function CetteSemaine({
 
       {liste === "resultats" && (
         <>
-          <p className="aide">Le client a répondu ? Un clic suffit, Rebond s'adapte tout seul. Sans réponse, Rebond prépare une 2e relance plus courte dans 3 semaines, puis s'arrête.</p>
-          {aNoter.length === 0 ? <div className="tableau"><div className="vide">Aucun résultat à noter. Les relances validées apparaissent ici {DELAI_RESULTAT} jours après.</div></div>
-            : aNoter.map((r) => (
-              <div key={r.id} className="ligne resultat">
-                <a className="code" href={`/clients/${r.code}`}>{r.code}</a>
-                <span className="pourquoi"><b>Relance validée le {new Date(r.traite_le).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}</b> · {MODELES[r.modele ?? ""] ?? "Relance"}</span>
-                <span className="choix">
-                  <form action={noterResultat}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="resultat" value="rachat" />
-                    <button className="res ok" type="submit">✓ A racheté</button></form>
-                  <details className="res-plus">
-                    <summary className="res int">↻ Intéressé</summary>
-                    <form action={noterResultat} className="res-boite">
-                      <input type="hidden" name="id" value={r.id} /><input type="hidden" name="resultat" value="interesse" />
-                      <label>Rappeler le client le <input type="date" name="rappel" required min={aujourdhui} /></label>
-                      <button className="principal" type="submit">Enregistrer</button>
-                      <span className="petit">Rebond le remet dans « À valider » une semaine avant.</span>
-                    </form>
-                  </details>
-                  <details className="res-plus">
-                    <summary className="res no">✕ Refus</summary>
-                    <form action={noterResultat} className="res-boite">
-                      <input type="hidden" name="id" value={r.id} /><input type="hidden" name="resultat" value="refus" />
-                      <select name="raison" required defaultValue="" aria-label="Raison du refus">
-                        <option value="" disabled>Raison du refus…</option>
-                        {RAISONS_REFUS.map((x) => <option key={x} value={x}>{x}</option>)}
-                      </select>
-                      <button className="principal" type="submit">Enregistrer</button>
-                      <span className="petit">Pas de relance avant 6 mois.</span>
-                    </form>
-                  </details>
-                  <form action={noterResultat}><input type="hidden" name="id" value={r.id} /><input type="hidden" name="resultat" value="sans_reponse" />
-                    <button className="res nr" type="submit">Pas de réponse</button></form>
-                </span>
-              </div>
-            ))}
+          <p className="aide">Rebond lit les réponses des clients dans sa boîte mail et propose un résultat. Un clic sur « C'est ça » suffit. Sans action de ta part, sa proposition est appliquée au bout de {AUTO_CONFIRME_APRES} jours. Sans réponse du client en {SANS_REPONSE_APRES} jours, il le note aussi.</p>
+          <div className="agent-bande reponses-bande">
+            <div>
+              {boite
+                ? <>{enAttenteReponse.length} relance{enAttenteReponse.length > 1 ? "s" : ""} envoyée{enAttenteReponse.length > 1 ? "s" : ""} par Rebond attend{enAttenteReponse.length > 1 ? "ent" : ""} une réponse. Rebond lit sa boîte chaque matin.</>
+                : <>La boîte mail de Rebond n'est pas encore branchée (GMAIL_USER et GMAIL_APP_PASSWORD dans Vercel).</>}
+            </div>
+            <div className="agent-boutons">
+              <form action={lireReponsesAction}><button type="submit" className="principal" disabled={!boite}>Lire les réponses maintenant ↻</button></form>
+            </div>
+          </div>
+
+          {propositions.length === 0 && aNoter.length === 0 ? (
+            <div className="tableau"><div className="vide">Aucune réponse à confirmer pour l'instant.</div></div>
+          ) : null}
+
+          {propositions.map((e) => {
+            const r = e.resultat_propose ?? "incompris";
+            const mots = e.mots.filter((m) => !m.startsWith("date non donnée"));
+            return (
+              <details key={`e${e.id}`} className="ligne lue">
+                <summary>
+                  <span className="code">{e.code}</span>
+                  <span className="pourquoi">
+                    <span className={`res ${CLASSE_RESULTAT[r]} pastille`}>{NOMS_RESULTAT[r]}</span>{" "}
+                    {r === "interesse" && e.rappel ? <>rappeler le <b>{date(e.rappel)}</b>{e.mots.some((m) => m.startsWith("date non donnée")) ? " (pas de date donnée, Rebond propose 2 semaines)" : ""}</> : null}
+                    {r === "refus" && e.raison ? <>raison : <b>{e.raison}</b></> : null}
+                    {r === "incompris" ? <>Rebond n'a pas su ranger cette réponse : lis-la dans la boîte et choisis.</> : null}
+                    {mots.length ? <span className="mots"> · mots trouvés : {mots.map((m) => <q key={m}>{m}</q>)}</span> : null}
+                    {e.demo ? <span className="badge gris">test</span> : null}
+                  </span>
+                  <span className="acts">
+                    {r !== "incompris" && <button className="principal" type="submit" form={`c${e.id}`}>✓ C'est ça</button>}
+                    <span className="voir">{r === "incompris" ? "Choisir ▾" : "Corriger ▾"}</span>
+                  </span>
+                </summary>
+                <form id={`c${e.id}`} action={confirmerReponse}><input type="hidden" name="id" value={e.id} /></form>
+                <div className="panneau"><Choix id={e.id} action={corrigerReponse} aujourdhui={aujourdhui} /></div>
+              </details>
+            );
+          })}
+
+          {aNoter.length > 0 && (
+            <>
+              <h2 className="sous-titre">Relances envoyées hors de Rebond : à noter à la main</h2>
+              {aNoter.map((r) => (
+                <div key={r.id} className="ligne resultat">
+                  <a className="code" href={`/clients/${r.code}`}>{r.code}</a>
+                  <span className="pourquoi"><b>Relance validée le {new Date(r.traite_le).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" })}</b> · {MODELES[r.modele ?? ""] ?? "Relance"}</span>
+                  <Choix id={r.id} action={noterResultat} aujourdhui={aujourdhui} />
+                </div>
+              ))}
+            </>
+          )}
+
+          {recents.length > 0 && (
+            <>
+              <h2 className="sous-titre">Derniers résultats enregistrés</h2>
+              {recents.map((e) => (
+                <div key={`r${e.id}`} className="ligne simple">
+                  <span className="code">{e.code}</span>
+                  <span className="pourquoi"><span className={`res ${CLASSE_RESULTAT[e.resultat_final ?? "incompris"]} pastille`}>{NOMS_RESULTAT[e.resultat_final ?? "incompris"]}</span> {e.statut === "auto" ? "appliqué automatiquement" : e.statut === "corrige" ? "corrigé par toi" : "confirmé par toi"}{e.demo ? " · test" : ""}</span>
+                  <span className="quand">{e.traite_le ? date(e.traite_le.slice(0, 10)) : ""}</span>
+                </div>
+              ))}
+            </>
+          )}
+
+          <details className="demo">
+            <summary>Tester avec une vraie boîte mail (client fictif C-TEST)</summary>
+            <form action={envoyerRelanceTest} className="demo-corps">
+              <p className="petit">Rebond envoie une relance test depuis sa boîte. La personne répond ce qu'elle veut, puis tu cliques sur « Lire les réponses maintenant ». L'adresse sert seulement à l'envoi : elle n'est pas enregistrée.</p>
+              <input type="email" name="adresse" required placeholder="adresse@exemple.fr" aria-label="Adresse de la personne qui teste" />
+              <button className="principal" type="submit" disabled={!boite}>Envoyer la relance test</button>
+            </form>
+          </details>
         </>
       )}
 
