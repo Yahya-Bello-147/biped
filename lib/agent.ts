@@ -29,15 +29,21 @@ export async function lancerAgent(declencheur: "manuel" | "cron") {
   if (enPause.length) journal.push(`${enPause.length} en pause : échange avec le client il y a moins de 45 jours`);
   if (decales.length) journal.push(`${decales.length} décalés à la date de rappel promise par le client`);
 
-  // Pas de doublon : un client qui a déjà une relance en attente n'en reçoit pas une deuxième
-  const { data: enAttente } = await sb.from("relances").select("code").eq("statut", "a_valider");
-  const dejaEnFile = new Set((enAttente ?? []).map((r) => r.code));
-  const aRediger = aRelancer.filter((x) => !dejaEnFile.has(x.fiche.code));
-  if (aRelancer.length > aRediger.length) journal.push(`${aRelancer.length - aRediger.length} déjà dans la file, ignorés`);
+  // Les relances encore en attente sont remises à jour : un client passé en pause sort de la file,
+  // les autres sont réécrites avec les derniers signaux (elles n'ont pas encore été validées).
+  const { data: enAttente } = await sb.from("relances").select("id, code").eq("statut", "a_valider");
+  const idParCode = new Map((enAttente ?? []).map((r) => [r.code as string, r.id as number]));
+  const codesRelancer = new Set(aRelancer.map((x) => x.fiche.code));
+  const aRetirer = (enAttente ?? []).filter((r) => !codesRelancer.has(r.code)).map((r) => r.id as number);
+  if (aRetirer.length) {
+    const { error } = await sb.from("relances").delete().in("id", aRetirer);
+    if (error) throw new Error(error.message);
+    journal.push(`${aRetirer.length} relances retirées de la file : client en pause, rappel décalé ou plus à suivre`);
+  }
 
   // 5. Rédiger (adapté à ce que le client a dit) + vérifier les chiffres
   let bloquees = 0;
-  const lignes = aRediger.map(({ fiche: f, decision }) => {
+  const preparer = ({ fiche: f, decision }: (typeof aRelancer)[number]) => {
     const r = redigerRelance(f, decision);
     const verification = verifierChiffres(r, f);
     if (!verification.ok) bloquees++;
@@ -53,7 +59,15 @@ export async function lancerAgent(declencheur: "manuel" | "cron") {
       verification,
       signaux: resumeSignaux(decision),
     };
-  });
+  };
+  const lignes = aRelancer.filter((x) => !idParCode.has(x.fiche.code)).map(preparer);
+  const majs = aRelancer.filter((x) => idParCode.has(x.fiche.code)).map((x) => ({ id: idParCode.get(x.fiche.code)!, ...preparer(x) }));
+  for (const m of majs) {
+    const { id, ...champs } = m;
+    const { error } = await sb.from("relances").update(champs).eq("id", id);
+    if (error) throw new Error(error.message);
+  }
+  if (majs.length) journal.push(`${majs.length} relances déjà dans la file, mises à jour avec les derniers signaux`);
   journal.push(`${lignes.length} relances rédigées, ${bloquees} bloquées par la vérification des chiffres`);
 
   // 6. Agir : mettre en file de validation
