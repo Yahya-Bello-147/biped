@@ -2,6 +2,8 @@ import { client } from "@/lib/donnees";
 import Entete from "../entete";
 import { PRIORITES, RAISONS_REJET, garderCode, garderPriorite, toutesRaisons } from "../filtres";
 import { envoyerRecapAction, lancerAgentAction, rejeterRelance, validerRelance } from "../actions";
+import { aSuivre, fichesEtDecisions } from "@/lib/signaux";
+import { Badges, LigneSignal, versResume } from "../signaux-ui";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +11,7 @@ type Ligne = {
   id: number; code: string; score: number; raisons: string[]; statut_client: string; modele: string | null;
   objet: string | null; texte: string | null; statut: string; cree_le: string; traite_le: string | null;
   verification: { ok: boolean; inconnus: string[] } | null; hubspot_tache_id: string | null;
+  signaux: Parameters<typeof Badges>[0]["s"];
 };
 
 const MODELES: Record<string, string> = {
@@ -26,10 +29,15 @@ export default async function Relances({ searchParams }: { searchParams: Promise
   const [typeMsg, ...reste] = (msg ?? "").split(":");
   const texteMsg = reste.join(":");
   const sb = client();
-  const [{ data: attente }, { data: runs }] = await Promise.all([
+  const [{ data: attente }, { data: runs }, tous] = await Promise.all([
     sb.from("relances").select("*").eq("statut", "a_valider").order("score", { ascending: false }),
     sb.from("agent_runs").select("*").order("lance_le", { ascending: false }).limit(1),
+    fichesEtDecisions(new Date().toISOString().slice(0, 10)),
   ]);
+  // Clients que l'agent laisse tranquilles cette semaine, et pourquoi
+  const attendus = tous
+    .filter((x) => aSuivre(x) && x.decision.etat !== "relancer")
+    .sort((a, b) => (a.decision.jusquau ?? "").localeCompare(b.decision.jusquau ?? ""));
   const dernier = runs?.[0];
   const toutes = (attente as Ligne[] | null) ?? [];
   const q = sp.q?.trim() || undefined;
@@ -127,16 +135,18 @@ export default async function Relances({ searchParams }: { searchParams: Promise
           return (
             <article key={r.id} className="carte">
               <header>
-                <span className="code">{r.code}</span>
-                <span className={`statut ${r.statut_client}`}>{r.statut_client === "a_relancer" ? "À relancer" : "À reconquérir"}</span>
+                <a className="code" href={`/clients/${r.code}`}>{r.code}</a>
+                <span className={`statut ${r.statut_client}`}>{r.statut_client === "a_relancer" ? "À relancer" : r.statut_client === "suivi_normal" ? "Rappel promis" : "À reconquérir"}</span>
                 <span className="petit">Risque {r.score}/100 · {MODELES[r.modele ?? ""] ?? r.modele}</span>
                 {bloquee ? (
                   <span className="statut a_reconquerir">Bloquée : chiffre non vérifié ({r.verification?.inconnus.join(", ")})</span>
                 ) : (
                   <span className="statut suivi_normal">Chiffres vérifiés</span>
                 )}
+                <Badges s={r.signaux} />
               </header>
               <div className="raisons">{r.raisons.map((x) => <span key={x}>{x}</span>)}</div>
+              <LigneSignal s={r.signaux} />
               <form>
                 <input type="hidden" name="id" value={r.id} />
                 <label className="petit" htmlFor={`o${r.id}`}>Objet</label>
@@ -159,6 +169,23 @@ export default async function Relances({ searchParams }: { searchParams: Promise
         })
       ) : (
         <div className="tableau"><div className="vide">Aucune relance en attente. Lance l'agent pour en préparer.</div></div>
+      )}
+
+      {attendus.length > 0 && (
+        <>
+          <h2>L'agent attend, sans rien envoyer ({attendus.length})</h2>
+          <p className="petit">Ces clients sont dans la fenêtre de relance, mais l'agent a lu leurs derniers échanges : Pierre leur a parlé il y a moins de 45 jours, ou ils ont promis de revenir à une date. L'agent reprend la main tout seul à la date indiquée.</p>
+          {attendus.map(({ fiche: f, decision: d }) => (
+            <div key={f.code} className={`attente-carte ${d.etat}`}>
+              <div>
+                <a className="code" href={`/clients/${f.code}`}>{f.code}</a>{" "}
+                <Badges s={versResume(d)} />
+                <LigneSignal s={versResume(d)} />
+              </div>
+              <a className="bouton" href={`/clients/${f.code}`}>Voir la fiche</a>
+            </div>
+          ))}
+        </>
       )}
 
       <p className="note">Les relances déjà validées ou rejetées sont dans l'onglet <a href="/historique">Historique</a>.</p>

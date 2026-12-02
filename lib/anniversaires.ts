@@ -1,5 +1,6 @@
 import "server-only";
-import { client, fichesClients, type Fiche } from "./donnees";
+import { client, type Fiche } from "./donnees";
+import { fichesEtDecisions, type Decision } from "./signaux";
 
 // Alerte anniversaire : 6 à 8 semaines avant la date anniversaire du dernier challenge,
 // le client prépare son budget. On le signale au commercial.
@@ -15,7 +16,8 @@ export type Anniversaire = {
   prochaineAction: string | null;
   effectif: number | null;
   secteur: string | null;
-  groupe: "maintenant" | "bientot" | "couvert";
+  groupe: "maintenant" | "bientot" | "couvert" | "attente";
+  decision: Decision;
   actionTropTard: boolean;
   relance: { id: number; statut: string } | null;
 };
@@ -34,7 +36,7 @@ function prochainAnniversaire(dernierAchat: string, aujourdhui: string) {
 export async function anniversaires(aujourdhui = jour(new Date())): Promise<Anniversaire[]> {
   const sb = client();
   const [fiches, { data: clients }, { data: relances }] = await Promise.all([
-    fichesClients(aujourdhui),
+    fichesEtDecisions(aujourdhui),
     sb.from("clients").select("code, prochaine_action, effectif, secteur_groupe"),
     sb.from("relances").select("id, code, statut, cree_le").order("cree_le", { ascending: false }),
   ]);
@@ -43,7 +45,7 @@ export async function anniversaires(aujourdhui = jour(new Date())): Promise<Anni
   for (const r of relances ?? []) if (!derniereRelance.has(r.code)) derniereRelance.set(r.code, { id: r.id, statut: r.statut });
 
   const liste: Anniversaire[] = [];
-  for (const f of fiches) {
+  for (const { fiche: f, decision } of fiches) {
     if (!f.dernier_achat || f.jours_depuis_achat > RECUL_MAX) continue;
     const anniversaire = prochainAnniversaire(f.dernier_achat, aujourdhui);
     const jours = ecart(aujourdhui, anniversaire);
@@ -56,7 +58,8 @@ export async function anniversaires(aujourdhui = jour(new Date())): Promise<Anni
       fiche: f, anniversaire, jours, prochaineAction,
       effectif: (c?.effectif as number | null) ?? null,
       secteur: (c?.secteur_groupe as string | null) ?? null,
-      groupe: jours > FENETRE_MAX ? "bientot" : actionAvant ? "couvert" : "maintenant",
+      groupe: jours > FENETRE_MAX ? "bientot" : actionAvant ? "couvert" : decision.etat !== "relancer" ? "attente" : "maintenant",
+      decision,
       actionTropTard,
       relance: derniereRelance.get(f.code) ?? null,
     });

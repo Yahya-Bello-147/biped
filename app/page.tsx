@@ -1,4 +1,6 @@
-import { fichesClients, type Fiche } from "@/lib/donnees";
+import type { Fiche } from "@/lib/donnees";
+import { aSuivre, fichesEtDecisions, type FicheDecision } from "@/lib/signaux";
+import { Badges, versResume } from "./signaux-ui";
 import Entete from "./entete";
 import { PRIORITES, garderCode, garderPriorite, toutesRaisons } from "./filtres";
 
@@ -21,9 +23,8 @@ const euros = (n: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDig
 const date = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("fr-FR") : "aucun");
 const mois = (j: number) => Math.round(j / 30.4);
 
-function aTraiter(f: Fiche) {
-  return f.statut_client !== "suivi_normal" && !f.action_prevue;
-}
+// À traiter cette semaine : repéré par l'agent et pas mis en attente par un signal (contact récent, rappel promis)
+const aTraiter = (x: FicheDecision) => aSuivre(x) && x.decision.etat === "relancer";
 
 export default async function Page({
   searchParams,
@@ -35,11 +36,14 @@ export default async function Page({
   const dateRef = /^\d{4}-\d{2}-\d{2}$/.test(sp.date ?? "") ? sp.date! : aujourdhui;
   const vue = VUES.some((v) => v.id === sp.vue) ? sp.vue! : "a_traiter";
 
-  const fiches = await fichesClients(dateRef);
-  const reperes = fiches.filter(aTraiter);
-  const dansVue = fiches.filter((f) =>
-    vue === "a_traiter" ? aTraiter(f) : vue === "tous" ? true : f.statut_client === vue,
-  );
+  const tous = await fichesEtDecisions(dateRef);
+  const fiches = tous.map((x) => x.fiche);
+  const decisions = new Map(tous.map((x) => [x.fiche.code, x.decision]));
+  const reperes = tous.filter(aTraiter).map((x) => x.fiche);
+  const enAttente = tous.filter((x) => aSuivre(x) && x.decision.etat !== "relancer").length;
+  const dansVue = tous.filter((x) =>
+    vue === "a_traiter" ? aTraiter(x) : vue === "tous" ? true : x.fiche.statut_client === vue,
+  ).map((x) => x.fiche);
   const q = sp.q?.trim() || undefined;
   const tri = sp.tri === "montant" || sp.tri === "anciennete" ? sp.tri : "risque";
   const liste = dansVue
@@ -65,7 +69,7 @@ export default async function Page({
 
       <section className="kpis">
         <div className="kpi"><div className="v">{fiches.length}</div><div className="l">clients suivis</div></div>
-        <div className="kpi"><div className="v">{reperes.length}</div><div className="l">à traiter cette semaine (sans action prévue)</div></div>
+        <div className="kpi"><div className="v">{reperes.length}</div><div className="l">à traiter cette semaine{enAttente ? ` (${enAttente} autres en attente : contact récent ou rappel promis)` : ""}</div></div>
         <div className="kpi"><div className="v">{fiches.filter((f) => f.statut_client === "a_relancer").length}</div><div className="l">dans la fenêtre de relance (9-12 mois)</div></div>
         <div className="kpi"><div className="v">{euros(reperes.reduce((s, f) => s + Number(f.montant_total), 0))}</div><div className="l">de chiffre d'affaires passé à sauver</div></div>
       </section>
@@ -119,9 +123,10 @@ export default async function Page({
             <tbody>
               {liste.map((f) => (
                 <tr key={f.code}>
-                  <td><span className="code">{f.code}</span><div className="petit">{f.nb_achats} achat{f.nb_achats > 1 ? "s" : ""}</div></td>
+                  <td><a className="code" href={`/clients/${f.code}`}>{f.code}</a><div className="petit">{f.nb_achats} achat{f.nb_achats > 1 ? "s" : ""}</div></td>
                   <td><span className={`statut ${f.statut_client}`}>{LIBELLE_STATUT[f.statut_client]}</span>
-                    {f.action_prevue && <div className="petit">action prévue</div>}</td>
+                    {f.action_prevue && <div className="petit">action prévue</div>}
+                    {decisions.get(f.code)?.etat !== "relancer" && <div style={{ marginTop: 4 }}><Badges s={versResume(decisions.get(f.code)!)} /></div>}</td>
                   <td className="num">{date(f.dernier_achat)}<div className="petit">il y a {mois(f.jours_depuis_achat)} mois · {f.derniere_saison ?? f.derniere_offre}</div></td>
                   <td className="num">{euros(Number(f.montant_total))}</td>
                   <td>
@@ -140,7 +145,9 @@ export default async function Page({
 
       <p className="note">
         Score de risque sur 100 : aucune action prévue 35, pas de contact depuis 6 mois 30, petit achat (300 € ou
-        moins) 25, pas de bilan après le challenge 10. Risque élevé à partir de 70. Données pseudonymisées : la
+        moins) 25, pas de bilan après le challenge 10 ; a dit vouloir continuer au bilan −20, a dit ne pas reconduire +15.
+        Risque élevé à partir de 70. Un client à qui Biped a parlé il y a moins de 45 jours, ou qui a promis de revenir à
+        une date, est mis en attente. Données pseudonymisées : la
         correspondance entre codes et noms reste sur le poste de Biped.
       </p>
     </main>

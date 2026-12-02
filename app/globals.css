@@ -138,3 +138,34 @@ a.bouton.principal { background: var(--violet); color: #fff; }
 .rejet select { font: inherit; font-size: 14px; padding: 9px 12px; border-radius: 999px; border: 1.6px solid var(--line); background: #fff; color: var(--ink); }
 .bloc-raisons { background: var(--violet-pale); border-radius: 20px; padding: 14px 18px; margin-bottom: 14px; }
 .bloc-raisons .raisons span { background: #fff; font-size: 13px; }
+
+/* Signaux clients (bilans, RDV, HubSpot) */
+.badges { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; background: var(--violet-pale); color: #2a1475; }
+.badge.vert { background: var(--ok-soft); color: var(--ok); }
+.badge.rouge { background: var(--crit-soft); color: var(--crit); }
+.badge.orange { background: var(--warn-soft); color: var(--warn); }
+.badge.gris, .statut.gris { background: #f2f4f7; color: #475467; }
+.signal-ligne { background: var(--violet-pale); border-radius: 12px; padding: 8px 12px; margin-top: 8px; font-size: 14px; }
+.signal-ligne b { color: var(--violet); }
+.attente-carte { background: #fafafa; border: 1px solid var(--line); border-left: 6px solid #98a2b3; border-radius: 18px;
+  padding: 14px 18px; margin-bottom: 10px; display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.attente-carte.rappel { border-left-color: var(--ok); background: #fff; }
+.attente-carte > div { flex: 1 1 520px; }
+a.code { text-decoration: none; }
+a.code:hover { text-decoration: underline; }
+.fiche-grille { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; align-items: start; }
+@media (max-width: 800px) { .fiche-grille { grid-template-columns: 1fr; } }
+.boite { border: 1px solid var(--line); border-radius: 20px; padding: 18px 22px; background: #fff; }
+.boite h2 { margin-top: 0; }
+.decision { background: var(--violet); color: #fff; border-radius: 20px; padding: 18px 22px; margin-bottom: 16px; }
+.decision h2 { margin: 0 0 8px; color: #fff; }
+.decision .badge { background: var(--flash); color: #1a1a1a; }
+.frise { border-left: 3px solid var(--violet-clair); margin-left: 8px; padding-left: 18px; }
+.frise .ev { position: relative; margin-bottom: 14px; }
+.frise .ev::before { content: ""; position: absolute; left: -26px; top: 5px; width: 13px; height: 13px; border-radius: 50%; background: var(--violet); }
+.frise .ev.hs::before { background: var(--violet-clair); }
+.frise .d { font-weight: 700; }
+.lignes-score { width: 100%; min-width: 0; }
+.lignes-score td { padding: 7px 0; }
+.lignes-score td:last-child { text-align: right; font-weight: 600; }

@@ -14,6 +14,7 @@ function Carte({ a }: { a: Anniversaire }) {
   const etiquette =
     a.groupe === "bientot" ? <span className="statut suivi_normal">À surveiller</span>
     : a.groupe === "couvert" ? <span className="statut suivi_normal">Action déjà prévue</span>
+    : a.groupe === "attente" ? <span className="statut gris">{a.decision.etat === "rappel" ? `Rappel promis : ${date(a.decision.jusquau!)}` : "En pause : contact récent"}</span>
     : urgent ? <span className="statut a_reconquerir">Urgent : moins de 6 semaines</span>
     : <span className="statut a_relancer">Fenêtre idéale</span>;
   const details = [
@@ -39,9 +40,12 @@ function Carte({ a }: { a: Anniversaire }) {
         <span className="code">{f.code}</span> {etiquette}
         <div className="petit" style={{ marginTop: 6 }}>{details}</div>
         <div className="raisons" style={{ marginTop: 6 }}>{raisons.map((r) => <span key={r}>{r}</span>)}</div>
+        {a.groupe === "attente" && <div className="signal-ligne">{a.decision.explication}</div>}
       </div>
       <div className="action-alerte">
-        {a.groupe === "bientot" ? (
+        {a.groupe === "attente" ? (
+          <a className="bouton" href={`/clients/${f.code}`}>Voir la fiche</a>
+        ) : a.groupe === "bientot" ? (
           <span className="petit">Alerte le {date(new Date(Date.parse(a.anniversaire) - 56 * 86400000).toISOString().slice(0, 10))}</span>
         ) : enAttente ? (
           <a className="bouton principal" href={`/relances?q=${f.code}`}>Voir la relance prête</a>
@@ -64,6 +68,7 @@ export default async function Anniversaires() {
   const maintenant = liste.filter((a) => a.groupe === "maintenant");
   const bientot = liste.filter((a) => a.groupe === "bientot");
   const couverts = liste.filter((a) => a.groupe === "couvert");
+  const enAttente = liste.filter((a) => a.groupe === "attente");
 
   return (
     <main>
@@ -86,6 +91,9 @@ export default async function Anniversaires() {
         : <div className="tableau"><div className="vide">Aucun anniversaire dans les 8 prochaines semaines sans action prévue.</div></div>}
 
       {bientot.length > 0 && (<><h2>Bientôt</h2>{bientot.map((a) => <Carte key={a.fiche.code} a={a} />)}</>)}
+      {enAttente.length > 0 && (<><h2>L'agent attend, sans rien envoyer</h2>
+        <p className="petit">Le client a parlé à Biped il y a moins de 45 jours, ou il a promis de revenir à une date : relancer maintenant serait de trop.</p>
+        {enAttente.map((a) => <Carte key={a.fiche.code} a={a} />)}</>)}
       {couverts.length > 0 && (<><h2>Déjà couverts</h2>{couverts.map((a) => <Carte key={a.fiche.code} a={a} />)}</>)}
 
       <p className="note">
