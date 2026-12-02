@@ -1,4 +1,5 @@
 import type { Fiche } from "./donnees";
+import type { Decision } from "./signaux";
 
 // Étape 4 de l'agent : rédiger la relance. Pas d'IA payante : 4 modèles de texte,
 // choisis selon la situation du client et remplis UNIQUEMENT avec les faits de sa fiche.
@@ -35,7 +36,12 @@ export function choisirModele(f: Fiche): Modele {
   return "saison";
 }
 
-export function redigerRelance(f: Fiche): Relance {
+export function redigerRelance(f: Fiche, d?: Decision): Relance {
+  const r = redigerBase(f);
+  return d ? adapterAuxSignaux(r, d) : r;
+}
+
+function redigerBase(f: Fiche): Relance {
   const modele = choisirModele(f);
   const quand = moisAnnee(f.dernier_achat);
   const challenge = nomChallenge(f);
@@ -73,6 +79,22 @@ export function redigerRelance(f: Fiche): Relance {
         texte: `${debut}\n\nEn ${quand}, vous avez choisi Biped pour ${challenge}. ${prochaine}\n\nJe vous propose d'en parler pour préparer la prochaine édition ensemble. ${fin}`,
       };
   }
+}
+
+// Ce que le client a dit au bilan change le message (phrases fixes, sans chiffre ni nom).
+function adapterAuxSignaux(r: Relance, d: Decision): Relance {
+  const ajouts: string[] = [];
+  if (d.rappelDu) ajouts.push("Comme convenu lors de notre dernier échange, je reviens vers vous pour préparer la suite.");
+  else if (d.intention === "oui") ajouts.push("Lors de notre bilan, vous nous aviez dit vouloir renouveler l'expérience : préparons-la ensemble.");
+  if (d.intention === "non" || d.freins.includes("budget") || d.freins.includes("participation faible"))
+    ajouts.push("Si le format précédent était trop lourd pour vos équipes ou votre budget, nous avons des formats plus légers : challenge inter-entreprises, durée plus courte, petit nombre d'équipes.");
+  if (d.freins.includes("calendrier")) ajouts.push("Nous pouvons caler la date sur une période plus calme pour vos équipes.");
+  if (d.nouvelInterlocuteur) ajouts.push("N'hésitez pas à mettre en copie la personne qui suit ce sujet avec vous, comme évoqué au bilan.");
+  if (!ajouts.length) return r;
+  // Après la salutation et le premier paragraphe (rappel du dernier challenge)
+  const blocs = r.texte.split("\n\n");
+  blocs.splice(2, 0, ajouts.join(" "));
+  return { ...r, texte: blocs.join("\n\n") };
 }
 
 // Fiabilité : chaque nombre du texte doit venir de la fiche du client. Sinon la relance est bloquée.

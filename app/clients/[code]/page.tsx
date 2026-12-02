@@ -1,0 +1,102 @@
+import { notFound } from "next/navigation";
+import { client } from "@/lib/donnees";
+import { dateFr, fichesEtDecisions } from "@/lib/signaux";
+import Entete from "../../entete";
+import { Badges, versResume } from "../../signaux-ui";
+
+export const dynamic = "force-dynamic";
+
+const euros = (n: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(n) + " €";
+const TYPE_HS: Record<string, string> = { appel: "Appel noté dans HubSpot", reunion: "Réunion notée dans HubSpot", note: "Note HubSpot", tache: "Tâche HubSpot terminée" };
+const SOURCE: Record<string, string> = { bilan: "Bilan du challenge", rdv: "Rendez-vous" };
+
+// Points de chaque raison du score (mêmes règles que la fonction SQL + les signaux)
+function points(r: string) {
+  if (r.startsWith("Aucune action prévue")) return "+35";
+  if (r.startsWith("Pas de contact") || r.startsWith("Aucun contact")) return "+30";
+  if (r.startsWith("Petit achat")) return "+25";
+  if (r.startsWith("Pas de bilan")) return "+10";
+  if (r.startsWith("A dit vouloir continuer")) return "−20";
+  if (r.startsWith("A dit ne pas reconduire")) return "+15";
+  return "info";
+}
+
+export default async function FicheClient({ params }: { params: Promise<{ code: string }> }) {
+  const { code } = await params;
+  const aujourdhui = new Date().toISOString().slice(0, 10);
+  const sb = client();
+  const [tous, { data: inter }, { data: relances }] = await Promise.all([
+    fichesEtDecisions(aujourdhui),
+    sb.from("interactions").select("type, date, termine_le").eq("code", code).lte("date", aujourdhui).order("date", { ascending: false }).limit(40),
+    sb.from("relances").select("id, statut, cree_le, traite_le, raison_rejet").eq("code", code).order("cree_le", { ascending: false }).limit(5),
+  ]);
+  const x = tous.find((y) => y.fiche.code === code);
+  if (!x) notFound();
+  const { fiche: f, decision: d, signaux } = x;
+
+  // Frise : comptes rendus + échanges HubSpot (sans les tâches non terminées), les plus récents d'abord
+  type Ev = { date: string; titre: string; hs: boolean; sig?: (typeof signaux)[number] };
+  const evs: Ev[] = [
+    ...signaux.map((s) => ({ date: s.date, titre: `${SOURCE[s.source]} (avec Pierre ou le fondateur)`, hs: false, sig: s })),
+    ...(inter ?? []).filter((i) => i.type !== "tache" || i.termine_le).map((i) => ({ date: i.date as string, titre: TYPE_HS[i.type] ?? i.type, hs: true })),
+  ].sort((a, b) => b.date.localeCompare(a.date));
+  const vus = new Set<string>();
+  const frise = evs.filter((e) => { const k = `${e.date}${e.titre}`; if (vus.has(k)) return false; vus.add(k); return true; }).slice(0, 12);
+
+  return (
+    <main>
+      <Entete actif="clients" />
+      <h1><span className="code" style={{ fontSize: 32 }}>{f.code}</span> Fiche client</h1>
+      <p className="sous-titre">
+        Dernier challenge le {dateFr(f.dernier_achat)} · {euros(Number(f.dernier_montant))} · {f.derniere_saison ?? f.derniere_offre} ·
+        {" "}{f.nb_achats} achat{f.nb_achats > 1 ? "s" : ""} depuis {dateFr(f.premier_achat)}
+      </p>
+
+      <div className="fiche-grille">
+        <section className="boite">
+          <h2>Ce que disent les échanges</h2>
+          {frise.length ? (
+            <div className="frise">
+              {frise.map((e, i) => (
+                <div key={i} className={`ev ${e.hs ? "hs" : ""}`}>
+                  <div className="d">{dateFr(e.date)} · {e.titre}</div>
+                  {e.sig && (
+                    <Badges s={{
+                      etat: "relancer", explication: "", dernier_echange: null, intention: e.sig.intention, freins: e.sig.freins,
+                      rappel: null, nouvel_interlocuteur: e.sig.nouvel_interlocuteur, satisfaction: e.sig.satisfaction,
+                    }} />
+                  )}
+                  {e.sig?.rappel_le && <span className="badge vert" style={{ marginLeft: 6 }}>Rappel promis : {dateFr(e.sig.rappel_le)}</span>}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="petit">Aucun bilan, rendez-vous ou échange noté pour ce client.</p>
+          )}
+          <p className="note">Les phrases des comptes rendus restent sur le poste de Biped. En ligne, l'agent ne garde que la date et les étiquettes.</p>
+        </section>
+
+        <div>
+          <section className="decision">
+            <h2>Décision de l'agent</h2>
+            <span className="badge">
+              {d.etat === "pause" ? `En pause jusqu'au ${dateFr(d.jusquau!)}` : d.etat === "rappel" ? `Relance le ${dateFr(d.jusquau!)}` : f.statut_client === "suivi_normal" && !d.rappelDu ? "Suivi normal" : "À relancer maintenant"}
+            </span>
+            <p style={{ margin: "10px 0 0" }}>{d.explication}</p>
+          </section>
+          <section className="boite">
+            <h2>Score de risque : {f.score}/100</h2>
+            <table className="lignes-score"><tbody>
+              {f.raisons.map((r) => <tr key={r}><td>{r}</td><td>{points(r)}</td></tr>)}
+            </tbody></table>
+            {relances?.length ? (
+              <p className="petit" style={{ marginTop: 12 }}>
+                Dernière relance : {relances[0].statut === "a_valider" ? <a href={`/relances?q=${f.code}`}>en attente de validation</a> : relances[0].statut === "validee" ? "validée" : `rejetée (${relances[0].raison_rejet ?? "sans raison"})`}
+              </p>
+            ) : null}
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}
