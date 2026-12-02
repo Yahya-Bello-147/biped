@@ -91,7 +91,7 @@ export default async function FicheClient({ params }: { params: Promise<{ code: 
             </tbody></table>
             {relances?.length ? (
               <p className="petit" style={{ marginTop: 12 }}>
-                Dernière relance : {relances[0].statut === "a_valider" ? <a href={`/relances?q=${f.code}`}>en attente de validation</a> : relances[0].statut === "validee" ? "validée" : `rejetée (${relances[0].raison_rejet ?? "sans raison"})`}
+                Dernière relance : {relances[0].statut === "a_valider" ? <a href={`/?q=${f.code}&ouvrir=${f.code}`}>en attente de validation</a> : relances[0].statut === "validee" ? "validée" : `rejetée (${relances[0].raison_rejet ?? "sans raison"})`}
               </p>
             ) : null}
           </section>

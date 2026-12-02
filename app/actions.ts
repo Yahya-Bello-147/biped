@@ -9,19 +9,23 @@ import { creerTacheHubspot } from "@/lib/hubspot";
 import { envoyerRecap } from "@/lib/mail";
 
 export async function lancerAgentAction() {
-  const { runId } = await lancerAgent("manuel");
-  redirect(`/relances?run=${runId}`);
+  const { journal } = await lancerAgent("manuel");
+  revalidatePath("/");
+  redirect(`/?msg=${encodeURIComponent(`ok:Agent relancé. ${journal.slice(1, 3).join(". ")}.`)}`);
 }
 
 export async function validerRelance(formData: FormData) {
   const id = Number(formData.get("id"));
-  const objet = String(formData.get("objet") ?? "");
-  const texte = String(formData.get("texte") ?? "");
+  // Valider depuis la ligne (sans ouvrir le message) garde le texte rédigé par l'agent.
+  const objetSaisi = formData.get("objet");
+  const texteSaisi = formData.get("texte");
   const sb = client();
   let message: string;
   try {
-    const { data: r, error } = await sb.from("relances").select("code, score, verification, statut").eq("id", id).single();
+    const { data: r, error } = await sb.from("relances").select("code, score, verification, statut, objet, texte").eq("id", id).single();
     if (error || !r) throw new Error("relance introuvable");
+    const objet = objetSaisi === null ? String(r.objet ?? "") : String(objetSaisi);
+    const texte = texteSaisi === null ? String(r.texte ?? "") : String(texteSaisi);
     if (r.statut !== "a_valider") throw new Error(`la relance ${r.code} a déjà été traitée`);
     if (r.verification && r.verification.ok === false) throw new Error("relance bloquée : chiffre non vérifié");
 
@@ -37,21 +41,21 @@ export async function validerRelance(formData: FormData) {
   } catch (e) {
     message = `erreur:Validation impossible : ${(e as Error).message}`;
   }
-  revalidatePath("/relances");
-  redirect(`/relances?msg=${encodeURIComponent(message)}`);
+  revalidatePath("/");
+  redirect(`/?msg=${encodeURIComponent(message)}`);
 }
 
 export async function rejeterRelance(formData: FormData) {
   const id = Number(formData.get("id"));
   const raison = String(formData.get("raison_rejet") ?? "").trim();
-  if (!raison) redirect(`/relances?msg=${encodeURIComponent("erreur:Choisis la raison du rejet avant de cliquer sur Rejeter.")}`);
+  if (!raison) redirect(`/?msg=${encodeURIComponent("erreur:Choisis la raison du rejet avant de cliquer sur Rejeter.")}`);
   await client()
     .from("relances")
     .update({ statut: "rejetee", traite_le: new Date().toISOString(), raison_rejet: raison })
     .eq("id", id)
     .eq("statut", "a_valider");
-  revalidatePath("/relances");
-  redirect(`/relances?msg=${encodeURIComponent(`ok:Relance rejetée (raison : ${raison}).`)}`);
+  revalidatePath("/");
+  redirect(`/?msg=${encodeURIComponent(`ok:Relance rejetée (raison : ${raison}).`)}`);
 }
 
 // Alerte anniversaire : prépare la relance d'un client (même rédaction et même vérification que l'agent).
@@ -61,7 +65,7 @@ export async function preparerRelanceAnniversaire(formData: FormData) {
   const { data: deja } = await sb.from("relances").select("id").eq("code", code).eq("statut", "a_valider").limit(1);
   if (!deja?.length) {
     const x = (await fichesEtDecisions(new Date().toISOString().slice(0, 10))).find((y) => y.fiche.code === code);
-    if (!x) redirect(`/relances?msg=${encodeURIComponent(`erreur:Client ${code} introuvable.`)}`);
+    if (!x) redirect(`/?msg=${encodeURIComponent(`erreur:Client ${code} introuvable.`)}`);
     const { fiche, decision } = x;
     const r = redigerRelance(fiche, decision);
     const { error } = await sb.from("relances").insert({
@@ -69,13 +73,13 @@ export async function preparerRelanceAnniversaire(formData: FormData) {
       statut_client: fiche.statut_client, modele: r.modele, objet: r.objet, texte: r.texte,
       verification: verifierChiffres(r, fiche), signaux: resumeSignaux(decision),
     });
-    if (error) redirect(`/relances?msg=${encodeURIComponent(`erreur:${error.message}`)}`);
+    if (error) redirect(`/?msg=${encodeURIComponent(`erreur:${error.message}`)}`);
   }
-  revalidatePath("/anniversaires");
-  redirect(`/relances?q=${encodeURIComponent(code)}&msg=${encodeURIComponent(`ok:Relance de ${code} prête : relis-la puis valide.`)}`);
+  revalidatePath("/");
+  redirect(`/?q=${encodeURIComponent(code)}&ouvrir=${encodeURIComponent(code)}&msg=${encodeURIComponent(`ok:Relance de ${code} prête : relis-la puis valide.`)}`);
 }
 
 export async function envoyerRecapAction() {
   const r = await envoyerRecap().catch((e) => ({ ok: false, message: String(e) }));
-  redirect(`/relances?msg=${encodeURIComponent(`${r.ok ? "ok" : "erreur"}:${r.message}`)}`);
+  redirect(`/?msg=${encodeURIComponent(`${r.ok ? "ok" : "erreur"}:${r.message}`)}`);
 }
