@@ -259,3 +259,22 @@ summary.res::-webkit-details-marker { display: none; }
   .ligne.resultat .choix { grid-column: 1 / -1; justify-content: flex-start; }
   .res-boite { left: 0; right: auto; }
 }
+
+/* Réponses lues par Rebond */
+.reponses-bande { margin-bottom: 14px; }
+.ligne.lue > summary { grid-template-columns: 80px 1fr auto; }
+.ligne.lue .pourquoi { line-height: 1.9; }
+.ligne.lue .panneau .choix { justify-content: flex-start; }
+@media (max-width: 640px) { .ligne.lue > summary { grid-template-columns: 70px 1fr; } .ligne.lue .acts { grid-column: 1 / -1; } }
+.res.pastille { display: inline-block; font-family: var(--titre); font-size: 13px; font-weight: 700; padding: 2px 10px; border-radius: 999px; border: 2px solid var(--line); }
+.mots { font-size: 13px; color: #475467; }
+.mots q { background: #f2f4f7; border-radius: 6px; padding: 1px 6px; margin-left: 4px; quotes: none; }
+.sous-titre { font-size: 16px; margin: 22px 0 8px; }
+.demo { margin-top: 22px; border: 1.6px dashed var(--line); border-radius: 14px; padding: 10px 16px; }
+.demo summary { cursor: pointer; font-weight: 700; }
+.demo-corps { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.demo-corps p { flex-basis: 100%; margin: 0; }
+.demo-corps input, .envoi-rebond input { font: inherit; font-size: 14px; padding: 7px 12px; border-radius: 999px; border: 1.6px solid var(--line); min-width: 240px; }
+.envoi-rebond { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin: 6px 0; }
+.envoi-rebond .petit { grid-column: 1 / -1; }
+@media (max-width: 640px) { .envoi-rebond { grid-template-columns: 1fr; } }

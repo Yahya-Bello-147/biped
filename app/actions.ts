@@ -7,6 +7,7 @@ import { fichesEtDecisions, resumeSignaux } from "@/lib/signaux";
 import { redigerRelance, verifierChiffres } from "@/lib/relances";
 import { creerTacheHubspot } from "@/lib/hubspot";
 import { envoyerRecap } from "@/lib/mail";
+import { envoyerDepuisRebond, lireReponses, trancher } from "@/lib/boite";
 
 export async function lancerAgentAction() {
   const { journal } = await lancerAgent("manuel");
@@ -29,15 +30,23 @@ export async function validerRelance(formData: FormData) {
     if (r.statut !== "a_valider") throw new Error(`la relance ${r.code} a déjà été traitée`);
     if (r.verification && r.verification.ok === false) throw new Error("relance bloquée : chiffre non vérifié");
 
+    // Adresse et prénom saisis à la validation : utilisés pour l'envoi, jamais enregistrés.
+    const adresse = String(formData.get("adresse") ?? "").trim();
+    const prenom = String(formData.get("prenom") ?? "").trim();
+    let envoye = false;
+    if (adresse) {
+      const signature = process.env.REBOND_SIGNATURE?.trim() || "L'équipe Biped";
+      const final = texte.replace(/\[Prénom\]/g, prenom).replace(/Bonjour ,/g, "Bonjour,").replace(/\[Signature\]/g, signature);
+      await envoyerDepuisRebond({ a: adresse, objet, texte: final, code: r.code, relanceId: id, demo: false });
+      envoye = true;
+    }
     const tache = await creerTacheHubspot({ code: r.code, objet, texte, score: r.score });
     await sb
       .from("relances")
       .update({ statut: "validee", objet, texte, traite_le: new Date().toISOString(), hubspot_tache_id: tache })
       .eq("id", id)
       .eq("statut", "a_valider");
-    message = tache
-      ? `ok:Relance ${r.code} validée. Tâche créée dans HubSpot (n° ${tache}).`
-      : `ok:Relance ${r.code} validée. HubSpot n'est pas branché : aucune tâche créée.`;
+    message = `ok:Relance ${r.code} validée.${envoye ? " Envoyée depuis la boîte de Rebond : il lira la réponse." : ""} ${tache ? `Tâche créée dans HubSpot (n° ${tache}).` : "HubSpot n'est pas branché : aucune tâche créée."}`;
   } catch (e) {
     message = `erreur:Validation impossible : ${(e as Error).message}`;
   }
@@ -107,4 +116,62 @@ export async function noterResultat(formData: FormData) {
   const code = data?.[0]?.code ?? "";
   revalidatePath("/");
   retour(`ok:${code} : résultat noté (${RESULTATS[resultat]}). Rebond s'adapte.`);
+}
+
+// ——— Rebond lit les réponses ———
+const RESULTATS_ENVOI = ["rachat", "interesse", "refus", "sans_reponse"];
+const retourReponses = (m: string): never => redirect(`/?liste=resultats&msg=${encodeURIComponent(m)}`);
+
+export async function lireReponsesAction() {
+  let m: string;
+  try {
+    const r = await lireReponses();
+    m = `ok:Boîte de Rebond lue : ${r.journal.join(", ")}.`;
+  } catch (e) {
+    m = `erreur:Lecture impossible : ${(e as Error).message}`;
+  }
+  revalidatePath("/");
+  retourReponses(m);
+}
+
+// Pierre confirme ce que Rebond a compris (1 clic)
+export async function confirmerReponse(formData: FormData) {
+  const id = Number(formData.get("id"));
+  const { data: e } = await client().from("envois").select("resultat_propose, rappel, raison, statut").eq("id", id).single();
+  if (!e || e.statut !== "propose" || !RESULTATS_ENVOI.includes(e.resultat_propose)) retourReponses("erreur:Réponse déjà traitée.");
+  const code = await trancher(id, { resultat: e!.resultat_propose, rappel: e!.rappel, raison: e!.raison }, false);
+  revalidatePath("/");
+  retourReponses(`ok:${code} : c'est noté (${RESULTATS[e!.resultat_propose as keyof typeof RESULTATS]}). Rebond s'adapte.`);
+}
+
+// Pierre corrige (ou range une réponse que Rebond n'a pas comprise)
+export async function corrigerReponse(formData: FormData) {
+  const id = Number(formData.get("id"));
+  const resultat = String(formData.get("resultat") ?? "");
+  const rappel = String(formData.get("rappel") ?? "").trim();
+  const raison = String(formData.get("raison") ?? "").trim();
+  if (!RESULTATS_ENVOI.includes(resultat)) retourReponses("erreur:Résultat inconnu.");
+  if (resultat === "interesse" && !/^\d{4}-\d{2}-\d{2}$/.test(rappel)) retourReponses("erreur:Choisis la date à laquelle rappeler le client.");
+  if (resultat === "refus" && !raison) retourReponses("erreur:Choisis la raison du refus.");
+  const code = await trancher(id, { resultat, rappel: resultat === "interesse" ? rappel : null, raison: resultat === "refus" ? raison : null }, true);
+  revalidatePath("/");
+  retourReponses(`ok:${code} : corrigé (${RESULTATS[resultat as keyof typeof RESULTATS]}). Rebond s'adapte.`);
+}
+
+// Démo : une relance test (client fictif C-TEST) envoyée depuis la boîte de Rebond. L'adresse n'est pas enregistrée.
+const TEXTE_TEST = {
+  objet: "Votre prochain challenge Biped",
+  texte: "Bonjour,\n\nVotre dernier challenge Biped s'est terminé il y a quelques mois et vos équipes avaient bien joué le jeu.\n\nSouhaitez-vous en organiser un nouveau cette année ? Un court échange de 20 minutes suffit pour voir si le moment est le bon.\n\n(Message de test envoyé par Rebond, l'agent de fidélisation de Biped : répondez librement, par exemple « oui, rappelez-moi en mars » ou « pas de budget cette année ». Rebond lira votre réponse.)\n\nBelle journée,\nL'équipe Biped",
+};
+export async function envoyerRelanceTest(formData: FormData) {
+  const a = String(formData.get("adresse") ?? "").trim();
+  let m: string;
+  try {
+    await envoyerDepuisRebond({ a, ...TEXTE_TEST, code: "C-TEST", relanceId: null, demo: true });
+    m = "ok:Relance test envoyée. Quand la personne a répondu, clique sur « Lire les réponses maintenant ».";
+  } catch (e) {
+    m = `erreur:Envoi impossible : ${(e as Error).message}`;
+  }
+  revalidatePath("/");
+  retourReponses(m);
 }
