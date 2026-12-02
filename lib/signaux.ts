@@ -32,8 +32,7 @@ export type Decision = {
   explication: string; // une phrase simple pour le commercial
 };
 
-export const PAUSE_JOURS = 45; // un échange il y a moins de 45 jours : on ne relance pas
-export const REPRISE_JOURS = 90; // sans nouvelle, l'agent reprend la main 90 jours après l'échange
+export const PAUSE_JOURS = 45; // un échange il y a 45 jours ou moins : on ne relance pas ; sans nouvelle, l'agent reprend le 46e jour
 const AVANCE_RAPPEL = 7; // le rappel promis remonte une semaine avant la date
 const RETARD_RAPPEL = 45; // et reste « à relancer » jusqu'à 45 jours après
 
@@ -77,7 +76,7 @@ export function decider(f: Fiche, sigs: Signal[], aujourdhui: string, echangeHub
     return { ...base, etat: "relancer", jusquau: null, rappelDu, explication: `C'est la date de rappel promise (${dateFr(rappel!)}) : relancer maintenant.` };
   }
   if (dernierEchange && joursDepuisEchange! <= PAUSE_JOURS) {
-    const reprise = ajouter(dernierEchange.date, REPRISE_JOURS);
+    const reprise = ajouter(dernierEchange.date, PAUSE_JOURS + 1);
     return {
       ...base, etat: "pause", jusquau: reprise, rappelDu,
       explication: `Dernier échange il y a ${joursDepuisEchange} jours (${SOURCE[dernierEchange.source]}) : pas de relance. L'agent reprend la main le ${dateFr(reprise)} si rien ne bouge.`,
