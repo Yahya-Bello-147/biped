@@ -229,3 +229,33 @@ button.lien:hover:not(:disabled) { background: none; text-decoration: underline;
   .ligne.simple { grid-template-columns: 70px 1fr; }
   .ligne.simple .quand { grid-column: 1 / -1; text-align: left; }
 }
+
+/* Résultat d'une relance */
+.impact { display: flex; gap: 14px; align-items: center; background: var(--ok-soft); border-radius: 14px; padding: 10px 18px; margin-bottom: 14px; font-size: 14px; }
+.impact .v { font-family: var(--titre); font-size: 28px; font-weight: 700; color: var(--ok); }
+.tuiles { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 900px) { .tuiles { grid-template-columns: repeat(2, 1fr); } }
+.ligne.resultat { display: grid; grid-template-columns: 80px 1fr auto; gap: 12px; align-items: center; padding: 10px 16px; }
+.choix { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: flex-start; }
+.choix form { margin: 0; }
+button.res, summary.res { font-family: var(--titre); font-size: 14px; font-weight: 700; padding: 6px 14px; border-radius: 999px; border: 2px solid var(--line);
+  background: #fff; cursor: pointer; list-style: none; display: inline-block; }
+summary.res::-webkit-details-marker { display: none; }
+.res.ok { border-color: var(--ok); color: var(--ok); } button.res.ok:hover { background: var(--ok-soft); }
+.res.int { border-color: var(--violet); color: var(--violet); }
+.res.no { border-color: var(--crit); color: var(--crit); }
+.res.nr { color: #475467; }
+.res-plus { position: relative; }
+.res-plus[open] summary.res.int { background: var(--violet); color: #fff; }
+.res-plus[open] summary.res.no { background: var(--crit); color: #fff; }
+.res-boite { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; background: #fff; border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 6px 20px #0002; padding: 12px 14px; display: grid; gap: 8px; width: 280px; font-size: 14px; }
+.res-boite input, .res-boite select { font: inherit; font-size: 14px; padding: 7px 12px; border-radius: 999px; border: 1.6px solid var(--line); background: #fff; color: var(--ink); }
+.res-boite label { display: grid; gap: 6px; }
+.res-boite button { padding: 7px 16px; font-size: 14px; }
+@media (max-width: 640px) {
+  .tuiles { grid-template-columns: 1fr; }
+  .ligne.resultat { grid-template-columns: 70px 1fr; }
+  .ligne.resultat .choix { grid-column: 1 / -1; justify-content: flex-start; }
+  .res-boite { left: 0; right: auto; }
+}

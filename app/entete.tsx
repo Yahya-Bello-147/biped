@@ -5,9 +5,9 @@ export default async function Entete({ actif }: { actif: "semaine" | "clients" |
   const { count: traitees } = await client().from("relances").select("id", { count: "exact", head: true }).neq("statut", "a_valider");
   return (
     <nav className="entete">
-      <a href="/" className="marque" aria-label="Agent Biped">
+      <a href="/" className="marque" aria-label="Rebond, agent de fidélisation Biped">
         <img src="/logo-biped.svg" alt="biped" width={137} height={33} />
-        <span>Agent fidélisation</span>
+        <span>Rebond</span>
       </a>
       <a href="/" className={actif === "semaine" ? "actif" : ""}>Cette semaine</a>
       <a href="/clients" className={actif === "clients" ? "actif" : ""}>Tous les clients</a>

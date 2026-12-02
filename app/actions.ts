@@ -83,3 +83,28 @@ export async function envoyerRecapAction() {
   const r = await envoyerRecap().catch((e) => ({ ok: false, message: String(e) }));
   redirect(`/?msg=${encodeURIComponent(`${r.ok ? "ok" : "erreur"}:${r.message}`)}`);
 }
+
+// Résultat d'une relance validée : 1 clic (a racheté, pas de réponse) ou 2 clics (intéressé + date, refus + raison).
+const RESULTATS = { rachat: "a racheté", interesse: "intéressé", refus: "refus", sans_reponse: "pas de réponse" } as const;
+export async function noterResultat(formData: FormData) {
+  const id = Number(formData.get("id"));
+  const resultat = String(formData.get("resultat") ?? "") as keyof typeof RESULTATS;
+  const rappel = String(formData.get("rappel") ?? "").trim();
+  const raison = String(formData.get("raison") ?? "").trim();
+  const retour = (m: string) => redirect(`/?liste=resultats&msg=${encodeURIComponent(m)}`);
+  if (!(resultat in RESULTATS)) retour("erreur:Résultat inconnu.");
+  if (resultat === "interesse" && !/^\d{4}-\d{2}-\d{2}$/.test(rappel)) retour("erreur:Choisis la date à laquelle rappeler le client.");
+  if (resultat === "refus" && !raison) retour("erreur:Choisis la raison du refus.");
+  const { data, error } = await client()
+    .from("relances")
+    .update({
+      resultat, resultat_le: new Date().toISOString(),
+      resultat_rappel: resultat === "interesse" ? rappel : null,
+      resultat_raison: resultat === "refus" ? raison : null,
+    })
+    .eq("id", id).eq("statut", "validee").select("code");
+  if (error) retour(`erreur:${error.message}`);
+  const code = data?.[0]?.code ?? "";
+  revalidatePath("/");
+  retour(`ok:${code} : résultat noté (${RESULTATS[resultat]}). Rebond s'adapte.`);
+}
