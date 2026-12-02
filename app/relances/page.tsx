@@ -39,7 +39,15 @@ export default async function Relances({ searchParams }: { searchParams: Promise
     .filter((x) => aSuivre(x) && x.decision.etat !== "relancer")
     .sort((a, b) => (a.decision.jusquau ?? "").localeCompare(b.decision.jusquau ?? ""));
   const dernier = runs?.[0];
-  const toutes = (attente as Ligne[] | null) ?? [];
+  // La file suit la décision du jour : un client en pause n'y apparaît pas (il est plus bas, dans « L'agent attend »),
+  // et chaque carte affiche les signaux à jour.
+  const decisionDe = new Map(tous.map((x) => [x.fiche.code, x.decision]));
+  const toutes = ((attente as Ligne[] | null) ?? [])
+    .filter((r) => (decisionDe.get(r.code)?.etat ?? "relancer") === "relancer")
+    .map((r) => {
+      const d = decisionDe.get(r.code);
+      return d ? { ...r, signaux: versResume(d) } : r;
+    });
   const q = sp.q?.trim() || undefined;
   const tri = sp.tri === "ancien" || sp.tri === "code" ? sp.tri : "risque";
   const visibles = toutes
