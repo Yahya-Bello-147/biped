@@ -1,7 +1,7 @@
 import "server-only";
 import { client } from "./donnees";
 import { anniversaires } from "./anniversaires";
-import { aSuivre, fichesEtDecisions } from "./signaux";
+import { DELAI_RESULTAT, aSuivre, fichesEtDecisions } from "./signaux";
 
 // Mail récapitulatif du lundi pour le commercial : il ne part JAMAIS vers un client.
 // Envoi gratuit via Resend (3 000 mails/mois offerts). Contient seulement les codes clients pseudonymisés.
@@ -30,8 +30,10 @@ const resumeLigne = (r: { modele: string | null; raisons: string[]; signaux: { i
 export async function preparerRecap() {
   const sb = client();
   const aujourdhui = new Date().toISOString().slice(0, 10);
-  const [{ data }, annivs, tous] = await Promise.all([
+  const limite = new Date(Date.now() - DELAI_RESULTAT * 86400000).toISOString();
+  const [{ data }, { count: aNoter }, annivs, tous] = await Promise.all([
     sb.from("relances").select("code, score, modele, raisons, signaux").eq("statut", "a_valider").order("score", { ascending: false }),
+    sb.from("relances").select("id", { count: "exact", head: true }).eq("statut", "validee").is("resultat", null).lte("traite_le", limite),
     anniversaires().catch(() => []),
     fichesEtDecisions(aujourdhui).catch(() => []),
   ]);
@@ -72,7 +74,7 @@ export async function preparerRecap() {
   const html = `<!doctype html><html><body style="margin:0;background:#f3f0fb;font-family:Arial,Helvetica,sans-serif;color:#333">
 <div style="max-width:600px;margin:0 auto;padding:24px 12px">
 <div style="background:#fff;border-radius:20px;padding:26px 24px">
-<div style="font-size:24px;font-weight:800;color:#471ec6">biped <span style="font-size:12px;background:#e8fd53;color:#1a1a1a;padding:2px 8px;border-radius:999px;vertical-align:middle">Agent fidélisation</span></div>
+<div style="font-size:24px;font-weight:800;color:#471ec6">biped <span style="font-size:12px;background:#e8fd53;color:#1a1a1a;padding:2px 8px;border-radius:999px;vertical-align:middle">Rebond</span></div>
 <h1 style="font-size:21px;margin:18px 0 4px">Bonjour${prenom ? ` ${esc(prenom)}` : ""},</h1>
 <p style="margin:0 0 14px">Voici ta semaine en 30 secondes.</p>
 <table style="width:100%;border-collapse:collapse;margin:0 -4px 18px"><tr>
@@ -80,11 +82,12 @@ ${tuile(n, "à valider", true, `${url}/`)}${tuile(attendus.length, "l'agent atte
 </tr></table>
 ${top ? `<h2 style="font-size:16px;margin:0 0 2px">Les ${Math.min(5, n)} plus urgentes</h2><table style="width:100%;border-collapse:collapse">${top}</table>` : `<p>Aucune relance à valider cette semaine.</p>`}
 ${n ? `<div style="text-align:center;margin:20px 0 4px"><a href="${url}/" style="background:#471ec6;color:#fff;text-decoration:none;font-weight:700;padding:13px 26px;border-radius:999px;display:inline-block">Voir les ${n} relance${n > 1 ? "s" : ""} et valider →</a></div>` : ""}
+${aNoter ? `<div style="background:#fff4d6;border-radius:12px;padding:10px 14px;margin:18px 0 0;font-size:14px"><b>${aNoter} relance${aNoter > 1 ? "s" : ""} attend${aNoter > 1 ? "ent" : ""} leur résultat.</b> Le client a répondu ? <a href="${url}/?liste=resultats" style="color:#471ec6;font-weight:700">Noter en 1 clic →</a></div>` : ""}
 ${attendus.length ? `<h2 style="font-size:16px;margin:22px 0 2px">Pas de relance cette semaine (${attendus.length})</h2>${attente}${attendus.length > 2 ? `<div style="font-size:13px;color:#666;padding-top:6px">… et ${attendus.length - 2} autre${attendus.length - 2 > 1 ? "s" : ""}, <a href="${url}/?liste=attend" style="color:#471ec6;font-weight:700">voir la liste →</a></div>` : ""}` : ""}
 <p style="font-size:13px;color:#666;margin:20px 0 0">L'agent n'envoie rien tout seul : tu valides chaque relance. Codes pseudonymisés, les noms restent dans HubSpot.</p>
 </div></div></body></html>`;
 
-  const texte = `${sujet}\n\n${relances.slice(0, 5).map((r) => `- ${r.code} (risque ${r.score}) : ${resumeLigne(r, Boolean(decisionDe.get(r.code)?.rappelDu))}`).join("\n")}${attendus.length ? `\n\nPas de relance cette semaine : ${attendus.length} client(s), voir ${url}/?liste=attend` : ""}\n\nValider : ${url}/`;
+  const texte = `${sujet}\n\n${relances.slice(0, 5).map((r) => `- ${r.code} (risque ${r.score}) : ${resumeLigne(r, Boolean(decisionDe.get(r.code)?.rappelDu))}`).join("\n")}${attendus.length ? `\n\nPas de relance cette semaine : ${attendus.length} client(s), voir ${url}/?liste=attend` : ""}${aNoter ? `\n\n${aNoter} relance(s) attendent leur résultat : ${url}/?liste=resultats` : ""}\n\nValider : ${url}/`;
   return { sujet, html, texte, n };
 }
 

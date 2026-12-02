@@ -83,6 +83,14 @@ function redigerBase(f: Fiche): Relance {
 
 // Ce que le client a dit au bilan change le message (phrases fixes, sans chiffre ni nom).
 function adapterAuxSignaux(r: Relance, d: Decision): Relance {
+  // Pas de réponse à la 1re relance : un message court, sans tout redire.
+  if (d.deuxiemeRelance) {
+    return {
+      ...r,
+      objet: `Re : ${r.objet}`,
+      texte: "Bonjour [Prénom],\n\nJe me permets de revenir vers vous suite à mon précédent message sur votre prochain challenge Biped. Avez-vous eu le temps d'y réfléchir ?\n\nUn court échange de 20 minutes suffit pour voir si le moment est le bon.\n\nBelle journée,\n[Signature]",
+    };
+  }
   const ajouts: string[] = [];
   if (d.rappelDu) ajouts.push("Comme convenu lors de notre dernier échange, je reviens vers vous pour préparer la suite.");
   else if (d.intention === "oui") ajouts.push("Lors de notre bilan, vous nous aviez dit vouloir renouveler l'expérience : préparons-la ensemble.");

@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 type Ligne = {
   id: number; code: string; score: number; statut_client: string; modele: string | null; objet: string | null;
   statut: string; traite_le: string | null; hubspot_tache_id: string | null; raison_rejet: string | null;
+  resultat: string | null; resultat_rappel: string | null; resultat_raison: string | null;
 };
 
 const MODELES: Record<string, string> = {
@@ -72,7 +73,7 @@ export default async function Historique({ searchParams }: { searchParams: Promi
           <div className="vide">{toutes.length ? "Aucune relance ne correspond à ces filtres." : "Aucune relance traitée pour l'instant."}</div>
         ) : (
           <table>
-            <thead><tr><th>Client</th><th>Décision</th><th>Le</th><th>Risque</th><th>Type de relance</th><th>Raison du rejet</th><th>Tâche HubSpot</th><th>Objet</th></tr></thead>
+            <thead><tr><th>Client</th><th>Décision</th><th>Le</th><th>Risque</th><th>Type de relance</th><th>Raison du rejet</th><th>Réponse du client</th><th>Tâche HubSpot</th><th>Objet</th></tr></thead>
             <tbody>
               {liste.map((r) => (
                 <tr key={r.id}>
@@ -82,6 +83,11 @@ export default async function Historique({ searchParams }: { searchParams: Promi
                   <td className="num">{r.score}/100</td>
                   <td className="petit">{MODELES[r.modele ?? ""] ?? r.modele}</td>
                   <td className="petit">{r.statut === "rejetee" ? (r.raison_rejet ?? "Non précisée") : ""}</td>
+                  <td className="petit">{r.statut !== "validee" ? "" : !r.resultat ? "pas encore notée"
+                    : r.resultat === "rachat" ? <span className="badge vert">A racheté</span>
+                    : r.resultat === "interesse" ? <span className="badge">Intéressé{r.resultat_rappel ? `, rappel le ${new Date(r.resultat_rappel + "T00:00:00").toLocaleDateString("fr-FR")}` : ""}</span>
+                    : r.resultat === "refus" ? <span className="badge rouge">Refus{r.resultat_raison ? ` (${r.resultat_raison})` : ""}</span>
+                    : <span className="badge gris">Pas de réponse</span>}</td>
                   <td className="petit">{r.hubspot_tache_id ? `créée (${r.hubspot_tache_id})` : r.statut === "validee" ? "HubSpot non branché" : ""}</td>
                   <td>{r.objet}</td>
                 </tr>

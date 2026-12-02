@@ -16,3 +16,7 @@ export const toutesRaisons = (listes: string[][]) => [...new Set(listes.flat())]
 export const RAISONS_REJET = [
   "Budget", "Changement d'interlocuteur", "Mauvais moment (calendrier)", "Déjà contacté", "Client perdu ou fermé", "Autre",
 ] as const;
+
+export const RAISONS_REFUS = [
+  "Budget", "Calendrier, mauvais moment", "Changement d'interlocuteur", "Public difficile à engager", "A choisi une autre solution", "Autre",
+] as const;
