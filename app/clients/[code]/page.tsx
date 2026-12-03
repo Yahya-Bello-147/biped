@@ -9,6 +9,15 @@ export const dynamic = "force-dynamic";
 const euros = (n: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(n) + " €";
 const TYPE_HS: Record<string, string> = { appel: "Appel noté dans HubSpot", reunion: "Réunion notée dans HubSpot", note: "Note HubSpot", tache: "Tâche HubSpot terminée" };
 const TYPE_COURT: Record<string, string> = { appel: "Appel", reunion: "Réunion", note: "Note", tache: "Tâche" };
+// Les noms retirés ([contact], [client]…) s'affichent en petite pastille grise, plus lisible que des crochets
+const MASQUES: Record<string, string> = { contact: "interlocuteur", client: "client", entreprise: "entreprise", "tél": "tél.", "e-mail": "e-mail", lien: "lien" };
+function lisible(t: string) {
+  return t.split(/\[(contact|client|entreprise|tél|e-mail|lien)\]/).map((m, i) =>
+    i % 2 ? <span key={i} className="masque" title="Retiré pour l'anonymat">{MASQUES[m]}</span> : m);
+}
+const estCampagne = (type: string, titre: string) => type === "note" && titre.startsWith("Campagne");
+const typeCourt = (type: string, titre: string) => (estCampagne(type, titre) ? "Campagne" : TYPE_COURT[type] ?? type);
+const sansMotCampagne = (type: string, titre: string) => (estCampagne(type, titre) ? titre.replace(/^Campagnes? /, "") : titre);
 const COULEUR: Record<string, string> = {
   "Frein : budget": "orange", "Participation faible": "orange", "Pas intéressé": "orange", "Nouvel interlocuteur": "orange",
   "Intéressé": "vert", "Devis accepté": "vert", "Rappel promis": "vert",
@@ -42,9 +51,9 @@ export default async function FicheClient({ params }: { params: Promise<{ code: 
   const { fiche: f, decision: d, signaux } = x;
 
   // Frise : comptes rendus + échanges HubSpot (sans les tâches non terminées), les plus récents d'abord
-  type Ev = { date: string; titre: string; hs: boolean; type?: string; resume?: string | null; etiquettes?: string[]; sig?: (typeof signaux)[number] };
+  type Ev = { date: string; depuis?: string; titre: string; hs: boolean; type?: string; resume?: string | null; etiquettes?: string[]; sig?: (typeof signaux)[number] };
   const evs: Ev[] = [
-    ...signaux.map((s) => ({ date: s.date, titre: `${SOURCE[s.source]} (avec Pierre ou le fondateur)`, hs: false, sig: s })),
+    ...signaux.map((s) => ({ date: s.date, titre: `${SOURCE[s.source]} (avec Hugues ou Pierre)`, hs: false, sig: s })),
     ...(inter ?? []).filter((i) => i.type !== "tache" || i.termine_le).map((i) => ({
       date: i.date as string, hs: true, type: i.type as string,
       // Titre et 1re phrase anonymisés (préparés sur le PC de Biped) ; à défaut, le type d'échange
@@ -53,7 +62,22 @@ export default async function FicheClient({ params }: { params: Promise<{ code: 
     })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   const vus = new Set<string>();
-  const frise = evs.filter((e) => { const k = `${e.date}${e.titre}${e.resume ?? ""}`; if (vus.has(k)) return false; vus.add(k); return true; }).slice(0, 12);
+  const uniques = evs.filter((e) => { const k = `${e.date}${e.titre}${e.resume ?? ""}`; if (vus.has(k)) return false; vus.add(k); return true; });
+  // Actions de campagne (e-mail ouvert, invitation LinkedIn…) : une seule ligne par campagne qui se suit
+  const CAMP = /^Campagnes? (« .+ ») : (.+)$/;
+  const frise: Ev[] = [];
+  for (const e of uniques) {
+    const m = e.type === "note" ? e.titre.match(CAMP) : null;
+    const prec = frise[frise.length - 1];
+    const pm = prec?.type === "note" ? prec.titre.match(CAMP) : null;
+    if (m && pm && m[1] === pm[1]) {
+      const actions = [...new Set([...m[2].split(", "), ...pm[2].split(", ")])];
+      prec.titre = `Campagne ${m[1]} : ${actions.join(", ")}`;
+      prec.etiquettes = [...new Set([...(prec.etiquettes ?? []), ...(e.etiquettes ?? [])])];
+      prec.depuis = e.date;
+    } else frise.push({ ...e });
+    if (frise.length > 12) { frise.pop(); break; }
+  }
   const toutes = new Set([...evs.flatMap((e) => e.etiquettes ?? []), ...signaux.flatMap((g) => (g.freins ?? []).map((x) => (x === "budget" ? "Frein : budget" : x === "participation faible" ? "Participation faible" : x)))]);
   const retenir = [
     ...A_RETENIR.filter((x) => toutes.has(x)).map((x) => (x === "Frein : budget" ? "frein budget" : x.toLowerCase())),
@@ -77,8 +101,8 @@ export default async function FicheClient({ params }: { params: Promise<{ code: 
             <div className="frise">
               {frise.map((e, i) => (
                 <div key={i} className={`ev ${e.hs ? "hs" : ""}`}>
-                  <div className="d">{dateFr(e.date)} · {e.type && e.titre !== TYPE_HS[e.type] ? <span className="type-ech">{TYPE_COURT[e.type] ?? e.type}</span> : null}{e.titre}</div>
-                  {e.resume ? <div className="resume-ech">{e.resume}</div> : null}
+                  <div className="d">{e.depuis ? `${dateFr(e.depuis)} → ` : ""}{dateFr(e.date)} · {e.type && e.titre !== TYPE_HS[e.type] ? <span className="type-ech">{typeCourt(e.type, e.titre)}</span> : null}{lisible(e.type ? sansMotCampagne(e.type, e.titre) : e.titre)}</div>
+                  {e.resume ? <div className="resume-ech">{lisible(e.resume)}</div> : null}
                   {e.etiquettes?.length ? <div>{e.etiquettes.map((x) => <span key={x} className={`badge ${COULEUR[x] ?? "gris"}`} style={{ marginRight: 6 }}>{x}</span>)}</div> : null}
                   {e.sig && (
                     <Badges s={{
