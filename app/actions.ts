@@ -7,7 +7,7 @@ import { fichesEtDecisions, resumeSignaux } from "@/lib/signaux";
 import { redigerRelance, verifierChiffres } from "@/lib/relances";
 import { creerTacheHubspot } from "@/lib/hubspot";
 import { envoyerRecap } from "@/lib/mail";
-import { envoyerDepuisRebond, lireReponses, trancher } from "@/lib/boite";
+import { envoyerDepuisRebond, lireReponses, repondreDansConversation, trancher } from "@/lib/boite";
 
 export async function lancerAgentAction() {
   const { journal } = await lancerAgent("manuel");
@@ -23,7 +23,7 @@ export async function validerRelance(formData: FormData) {
   const sb = client();
   let message: string;
   try {
-    const { data: r, error } = await sb.from("relances").select("code, score, verification, statut, objet, texte").eq("id", id).single();
+    const { data: r, error } = await sb.from("relances").select("code, score, verification, statut, objet, texte, envoi_id").eq("id", id).single();
     if (error || !r) throw new Error("relance introuvable");
     const objet = objetSaisi === null ? String(r.objet ?? "") : String(objetSaisi);
     const texte = texteSaisi === null ? String(r.texte ?? "") : String(texteSaisi);
@@ -34,19 +34,23 @@ export async function validerRelance(formData: FormData) {
     const adresse = String(formData.get("adresse") ?? "").trim();
     const prenom = String(formData.get("prenom") ?? "").trim();
     let envoye = false;
-    if (adresse) {
-      const signature = process.env.REBOND_SIGNATURE?.trim() || "L'équipe Biped";
-      const final = texte.replace(/\[Prénom\]/g, prenom).replace(/Bonjour ,/g, "Bonjour,").replace(/\[Signature\]/g, signature);
+    const signature = process.env.REBOND_SIGNATURE?.trim() || "L'équipe Biped";
+    const final = texte.replace(/\[Prénom\]/g, prenom).replace(/Bonjour ,/g, "Bonjour,").replace(/\[Signature\]/g, signature);
+    if (r.envoi_id) {
+      // Réponse à une demande de proposition : Rebond répond dans la même conversation mail
+      await repondreDansConversation(r.envoi_id, { objet, texte: final, relanceId: id });
+      envoye = true;
+    } else if (adresse) {
       await envoyerDepuisRebond({ a: adresse, objet, texte: final, code: r.code, relanceId: id, demo: false });
       envoye = true;
     }
-    const tache = await creerTacheHubspot({ code: r.code, objet, texte, score: r.score });
+    const tache = r.code === "C-TEST" ? null : await creerTacheHubspot({ code: r.code, objet, texte, score: r.score });
     await sb
       .from("relances")
       .update({ statut: "validee", objet, texte, traite_le: new Date().toISOString(), hubspot_tache_id: tache })
       .eq("id", id)
       .eq("statut", "a_valider");
-    message = `ok:Relance ${r.code} validée.${envoye ? " Envoyée depuis la boîte de Rebond : il lira la réponse." : ""} ${tache ? `Tâche créée dans HubSpot (n° ${tache}).` : "HubSpot n'est pas branché : aucune tâche créée."}`;
+    message = `ok:Relance ${r.code} validée.${envoye ? (r.envoi_id ? " Réponse envoyée dans la conversation du client : Rebond lira la suite." : " Envoyée depuis la boîte de Rebond : il lira la réponse.") : ""} ${r.code === "C-TEST" ? "" : tache ? `Tâche créée dans HubSpot (n° ${tache}).` : "HubSpot n'est pas branché : aucune tâche créée."}`;
   } catch (e) {
     message = `erreur:Validation impossible : ${(e as Error).message}`;
   }

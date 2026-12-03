@@ -22,16 +22,20 @@ export async function lancerAgent(declencheur: "manuel" | "cron") {
   const reperes = tous.filter(aSuivre);
   journal.push(`${reperes.length} clients repérés (9 mois ou plus sans achat et aucune action prévue, ou rappel promis arrivé)`);
 
+  // Une réponse à une demande de proposition (préparée par Rebond en lisant sa boîte) n'est jamais touchée ici.
+  const { data: toutesEnAttente } = await sb.from("relances").select("id, code, modele").eq("statut", "a_valider");
+  const codesProposition = new Set((toutesEnAttente ?? []).filter((r) => r.modele === "proposition").map((r) => r.code as string));
+  const enAttente = (toutesEnAttente ?? []).filter((r) => r.modele !== "proposition");
+
   // 4. Décider : relancer, attendre (contact récent) ou décaler (rappel promis)
   const enPause = reperes.filter((x) => x.decision.etat === "pause");
   const decales = reperes.filter((x) => x.decision.etat === "rappel");
-  const aRelancer = reperes.filter((x) => x.decision.etat === "relancer");
+  const aRelancer = reperes.filter((x) => x.decision.etat === "relancer" && !codesProposition.has(x.fiche.code));
   if (enPause.length) journal.push(`${enPause.length} en pause : échange avec le client il y a moins de 45 jours`);
   if (decales.length) journal.push(`${decales.length} décalés à la date de rappel promise par le client`);
 
   // Les relances encore en attente sont remises à jour : un client passé en pause sort de la file,
   // les autres sont réécrites avec les derniers signaux (elles n'ont pas encore été validées).
-  const { data: enAttente } = await sb.from("relances").select("id, code").eq("statut", "a_valider");
   const idParCode = new Map((enAttente ?? []).map((r) => [r.code as string, r.id as number]));
   const codesRelancer = new Set(aRelancer.map((x) => x.fiche.code));
   const aRetirer = (enAttente ?? []).filter((r) => !codesRelancer.has(r.code)).map((r) => r.id as number);

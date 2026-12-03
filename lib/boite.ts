@@ -3,8 +3,9 @@ import { randomBytes } from "node:crypto";
 import nodemailer from "nodemailer";
 import { ImapFlow } from "imapflow";
 import { simpleParser, type AddressObject } from "mailparser";
-import { client } from "@/lib/donnees";
+import { client, fichesClients } from "@/lib/donnees";
 import { classer } from "@/lib/classer";
+import { redigerProposition, verifierChiffres } from "@/lib/relances";
 
 // La boîte mail de Rebond (Gmail gratuit, mot de passe d'application).
 // Elle envoie la relance validée par Pierre et lit la réponse du client.
@@ -29,7 +30,7 @@ const adresseRetour = (jeton: string) => { const [l, d] = user().split("@"); ret
 
 export const adresseValide = (a: string) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[a-z]{2,}$/i.test(a);
 
-export async function envoyerDepuisRebond(p: { a: string; objet: string; texte: string; code: string; relanceId: number | null; demo: boolean }) {
+export async function envoyerDepuisRebond(p: { a: string; objet: string; texte: string; code: string; relanceId: number | null; demo: boolean; enReponseA?: string }) {
   if (!boiteConfiguree()) throw new Error("boîte de Rebond non branchée (GMAIL_USER et GMAIL_APP_PASSWORD dans Vercel)");
   if (!adresseValide(p.a)) throw new Error("adresse e-mail invalide");
   if (/\[[^\]]+\]/.test(p.texte) || /\[[^\]]+\]/.test(p.objet)) throw new Error("il reste un champ à remplir entre crochets dans le message");
@@ -38,6 +39,8 @@ export async function envoyerDepuisRebond(p: { a: string; objet: string; texte: 
   const nom = process.env.REBOND_NOM_EXPEDITEUR?.trim() || "Biped";
   const info = await transport.sendMail({
     from: { name: nom, address: user() }, to: p.a, replyTo: adresseRetour(jeton), subject: p.objet, text: p.texte,
+    // Réponse dans la même conversation que le message du client
+    ...(p.enReponseA ? { inReplyTo: p.enReponseA, references: [p.enReponseA] } : {}),
   });
   const { error } = await client().from("envois").insert({
     relance_id: p.relanceId, code: p.code, demo: p.demo, jeton, message_id: info.messageId ?? null,
@@ -77,7 +80,7 @@ export async function lireReponses() {
   const aujourdhui = iso(new Date());
   const { data: ouverts } = await sb.from("envois").select("*").eq("statut", "envoye").order("envoye_le");
   const attente = (ouverts ?? []) as (Envoi & { jeton: string; message_id: string | null })[];
-  let lues = 0, absences = 0, horsSujet = 0;
+  let lues = 0, absences = 0, horsSujet = 0, demandes = 0;
 
   if (attente.length && boiteConfiguree()) {
     const parJeton = new Map(attente.map((e) => [e.jeton, e]));
@@ -108,6 +111,12 @@ export async function lireReponses() {
           continue;
         }
         lues++;
+        if (c.resultat === "demande") {
+          demandes++;
+          await preparerReponseDemande(e, c, mail.messageId ?? null, mail.subject ?? null, aujourdhui);
+          e.statut = "auto";
+          continue;
+        }
         await sb.from("envois").update({
           statut: "propose", reponse_le: new Date().toISOString(), resultat_propose: c.resultat,
           mots: c.rappelDevine ? [...c.mots, "date non donnée : +14 jours"] : c.mots, rappel: c.rappel, raison: c.raison,
@@ -150,11 +159,63 @@ export async function lireReponses() {
 
   journal.unshift(
     `${lues} réponse${lues > 1 ? "s" : ""} lue${lues > 1 ? "s" : ""}`,
+    ...(demandes ? [`${demandes} demande${demandes > 1 ? "s" : ""} de proposition : réponse prête dans « À valider »`] : []),
     ...(absences ? [`${absences} message${absences > 1 ? "s" : ""} d'absence ignoré${absences > 1 ? "s" : ""}`] : []),
     ...(rachats ? [`${rachats} rachat${rachats > 1 ? "s" : ""} vu${rachats > 1 ? "s" : ""} dans HubSpot`] : []),
     ...(silences ? [`${silences} sans réponse depuis ${SANS_REPONSE_APRES} jours`] : []),
     ...(aAppliquer?.length ? [`${aAppliquer.length} confirmé${aAppliquer.length > 1 ? "s" : ""} automatiquement`] : []),
   );
   void horsSujet;
-  return { journal, lues, absences, rachats, silences, auto: aAppliquer?.length ?? 0 };
+  return { journal, lues, demandes, absences, rachats, silences, auto: aAppliquer?.length ?? 0 };
+}
+
+// « Que proposez-vous ? » : pas d'attente. Le client est noté intéressé (rappel = aujourd'hui) et Rebond
+// prépare tout de suite une réponse, en tête de « À valider ». Pierre la relit et la valide.
+async function preparerReponseDemande(
+  e: Envoi, c: { mots: string[]; rappel: string | null }, messageId: string | null, objet: string | null, aujourdhui: string,
+) {
+  const sb = client();
+  await sb.from("envois").update({
+    statut: "auto", reponse_le: new Date().toISOString(), traite_le: new Date().toISOString(),
+    resultat_propose: "demande", resultat_final: "interesse", mots: c.mots, rappel: c.rappel ?? aujourdhui,
+    reponse_message_id: messageId, objet_conversation: objet,
+  }).eq("id", e.id);
+  await appliquer(e, { resultat: "interesse", rappel: aujourdhui, raison: null });
+  const f = e.demo ? null : (await fichesClients(aujourdhui)).find((x) => x.code === e.code) ?? null;
+  const r = redigerProposition(f, objet);
+  // Une seule relance en attente par client : la réponse à sa demande remplace la relance classique.
+  await sb.from("relances").delete().eq("code", e.code).eq("statut", "a_valider");
+  const { error } = await sb.from("relances").insert({
+    code: e.code, score: f?.score ?? 100, raisons: ["A demandé une proposition"], statut_client: f?.statut_client ?? "a_relancer",
+    modele: r.modele, objet: r.objet, texte: r.texte, envoi_id: e.id,
+    verification: f ? verifierChiffres(r, f) : { ok: true, chiffres: ["20"], inconnus: [] }, signaux: null,
+  });
+  if (error) throw new Error(error.message);
+}
+
+// Validation d'une réponse à une demande : Rebond retrouve le message du client dans sa boîte et y répond.
+// L'adresse est lue dans la boîte au moment de l'envoi, jamais enregistrée.
+export async function repondreDansConversation(envoiId: number, p: { objet: string; texte: string; relanceId: number }) {
+  if (!boiteConfiguree()) throw new Error("boîte de Rebond non branchée");
+  const { data: e } = await client().from("envois").select("code, demo, reponse_message_id").eq("id", envoiId).single();
+  if (!e?.reponse_message_id) throw new Error("message du client introuvable");
+  const imap = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: user(), pass: motDePasse() }, logger: false });
+  await imap.connect();
+  let a: string | null = null;
+  const verrou = await imap.getMailboxLock("INBOX");
+  try {
+    const uids = (await imap.search({ header: { "message-id": e.reponse_message_id } }, { uid: true })) || [];
+    if (uids.length) {
+      const m = await imap.fetchOne(String(uids[uids.length - 1]), { source: true }, { uid: true });
+      if (m && m.source) {
+        const mail = await simpleParser(m.source);
+        a = mail.replyTo?.value[0]?.address ?? mail.from?.value[0]?.address ?? null;
+      }
+    }
+  } finally {
+    verrou.release();
+    await imap.logout().catch(() => {});
+  }
+  if (!a) throw new Error("message du client introuvable dans la boîte de Rebond");
+  await envoyerDepuisRebond({ a, objet: p.objet, texte: p.texte, code: e.code, relanceId: p.relanceId, demo: e.demo, enReponseA: e.reponse_message_id });
 }
