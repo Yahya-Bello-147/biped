@@ -7,3 +7,4 @@ next-env.d.ts
 **/correspondance_PRIVE.csv
 **/sortie/
 !.env.example
+__pycache__/
