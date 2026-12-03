@@ -1,5 +1,5 @@
 import "server-only";
-import { client } from "./donnees";
+import { client, vecuParCode } from "./donnees";
 import { redigerRelance, verifierChiffres } from "./relances";
 import { aSuivre, fichesEtDecisions, resumeSignaux } from "./signaux";
 
@@ -47,9 +47,11 @@ export async function lancerAgent(declencheur: "manuel" | "cron") {
 
   // 5. Rédiger (adapté à ce que le client a dit) + vérifier les chiffres
   let bloquees = 0;
+  const vecu = await vecuParCode().catch(() => new Map());
   const preparer = ({ fiche: f, decision }: (typeof aRelancer)[number]) => {
-    const r = redigerRelance(f, decision);
-    const verification = verifierChiffres(r, f);
+    const v = vecu.get(f.code) ?? null;
+    const r = redigerRelance(f, decision, v);
+    const verification = verifierChiffres(r, f, v);
     if (!verification.ok) bloquees++;
     return {
       run_id: run.id,

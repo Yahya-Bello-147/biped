@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { lancerAgent } from "@/lib/agent";
-import { client } from "@/lib/donnees";
+import { client, vecuParCode } from "@/lib/donnees";
 import { fichesEtDecisions, resumeSignaux } from "@/lib/signaux";
 import { redigerRelance, verifierChiffres } from "@/lib/relances";
 import { creerTacheHubspot } from "@/lib/hubspot";
@@ -80,11 +80,12 @@ export async function preparerRelanceAnniversaire(formData: FormData) {
     const x = (await fichesEtDecisions(new Date().toISOString().slice(0, 10))).find((y) => y.fiche.code === code);
     if (!x) redirect(`/?msg=${encodeURIComponent(`erreur:Client ${code} introuvable.`)}`);
     const { fiche, decision } = x;
-    const r = redigerRelance(fiche, decision);
+    const v = (await vecuParCode().catch(() => new Map())).get(code) ?? null;
+    const r = redigerRelance(fiche, decision, v);
     const { error } = await sb.from("relances").insert({
       code, score: fiche.score, raisons: [...fiche.raisons, "Anniversaire du dernier challenge"],
       statut_client: fiche.statut_client, modele: r.modele, objet: r.objet, texte: r.texte,
-      verification: verifierChiffres(r, fiche), signaux: resumeSignaux(decision),
+      verification: verifierChiffres(r, fiche, v), signaux: resumeSignaux(decision),
     });
     if (error) redirect(`/?msg=${encodeURIComponent(`erreur:${error.message}`)}`);
   }
