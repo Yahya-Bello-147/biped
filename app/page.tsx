@@ -127,7 +127,6 @@ export default async function CetteSemaine({
   ).sort((a, b) => Number(b.modele === "proposition") - Number(a.modele === "proposition") || b.score - a.score || a.code.localeCompare(b.code));
   const nbPropositions = relances.filter((r) => r.modele === "proposition").length;
   const filtre = Boolean(q || sp.priorite || sp.modele || sp.statut || sp.raison);
-  const plusDeFiltres = Boolean(sp.modele || sp.statut || sp.raison);
 
   const tuiles: { id: Liste; v: number; l: string; s: string }[] = [
     { id: "valider", v: relances.length, l: "À valider", s: nbPropositions ? `dont ${nbPropositions} client${nbPropositions > 1 ? "s" : ""} qui attend${nbPropositions > 1 ? "ent" : ""} une proposition` : nbHaute ? `relances prêtes, ${nbHaute} en priorité haute` : "relances prêtes" },
@@ -184,9 +183,7 @@ export default async function CetteSemaine({
           <form className="outils" method="get">
             <input type="search" name="q" placeholder="🔍 Code client (ex. C-019)" defaultValue={q ?? ""} aria-label="Rechercher un client" />
             <a className={`chip ${sp.priorite === "haute" ? "on" : ""}`} href={sp.priorite === "haute" ? "/" : "/?priorite=haute"}>Priorité haute ({nbHaute})</a>
-            <details className="plus" open={plusDeFiltres}>
-              <summary className="chip">Plus de filtres ▾</summary>
-              <div className="plus-corps">
+            <div className="menus">
                 <select name="priorite" defaultValue={sp.priorite ?? ""} aria-label="Priorité">
                   <option value="">Toutes les priorités</option>
                   {PRIORITES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
@@ -204,8 +201,7 @@ export default async function CetteSemaine({
                   <option value="">Toutes les raisons</option>
                   {toutesRaisons(relances.map((r) => r.raisons)).map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
-              </div>
-            </details>
+            </div>
             <button className="principal" type="submit">OK</button>
             {filtre && <a className="effacer" href="/">Effacer</a>}
           </form>
