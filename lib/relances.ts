@@ -4,7 +4,7 @@ import type { Decision } from "./signaux";
 // Étape 4 de l'agent : rédiger la relance. Pas d'IA payante : 4 modèles de texte,
 // choisis selon la situation du client et remplis UNIQUEMENT avec les faits de sa fiche.
 
-export type Modele = "bilan_saison" | "reconquete" | "petit_achat" | "saison";
+export type Modele = "bilan_saison" | "reconquete" | "petit_achat" | "saison" | "proposition";
 
 export type Relance = { modele: Modele; objet: string; texte: string };
 
@@ -113,4 +113,30 @@ export function verifierChiffres(r: Relance, f: Fiche) {
   const trouves = [...`${r.objet} ${r.texte}`.matchAll(/\d+/g)].map((m) => String(Number(m[0])));
   const inconnus = [...new Set(trouves.filter((n) => !autorises.has(n)))];
   return { ok: inconnus.length === 0, chiffres: [...new Set(trouves)], inconnus };
+}
+
+// Le client a répondu « que proposez-vous ? » : réponse préparée à partir de son historique, envoyée dans la même conversation.
+export function redigerProposition(f: Fiche | null, objetConversation: string | null): Relance {
+  const objet = objetConversation ? (/^re ?:/i.test(objetConversation) ? objetConversation : `Re : ${objetConversation}`) : "Re : Votre prochain challenge Biped";
+  let rappelHistorique: string;
+  let offre: string;
+  if (f) {
+    const moisSaison = f.derniere_saison ? MOIS_SAISON[f.derniere_saison] : undefined;
+    const nom = f.derniere_saison?.replace(/ \(.*\)$/, "");
+    const quoi = !nom ? "à un challenge sportif et solidaire" : /^challenge /i.test(nom) ? `au ${nom}` : `au challenge ${nom}`;
+    rappelHistorique = `En ${moisAnnee(f.dernier_achat)}, vos équipes avaient participé ${quoi}.`;
+    offre = Number(f.dernier_montant) <= 300
+      ? "Je vous propose de repartir sur la même formule, cette fois ouverte à plus d'équipes : plus d'émulation entre collègues et plus de dons pour la cause."
+      : moisSaison
+        ? `Je vous propose la même formule pour la prochaine édition, en ${moisSaison}, avec les nouveautés de cette année.`
+        : "Je vous propose de repartir sur la même formule, à la date qui vous convient, avec les nouveautés de cette année.";
+  } else {
+    rappelHistorique = "";
+    offre = "Je vous propose un challenge sportif et solidaire pour vos équipes : chacun bouge à son rythme, et l'effort collectif se transforme en dons pour une cause.";
+  }
+  return {
+    modele: "proposition",
+    objet,
+    texte: `Bonjour,\n\nMerci pour votre retour, avec plaisir !\n\n${rappelHistorique ? `${rappelHistorique} ` : ""}${offre}\n\nLe plus simple : un appel de 20 minutes pour caler la date, le format et le tarif adaptés à vos équipes. Quel créneau vous arrange cette semaine ou la semaine prochaine ?\n\nBelle journée,\n[Signature]`,
+  };
 }

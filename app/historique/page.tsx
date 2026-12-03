@@ -11,6 +11,7 @@ type Ligne = {
 };
 
 const MODELES: Record<string, string> = {
+  proposition: "Demande une proposition",
   bilan_saison: "Bilan + prochaine édition",
   reconquete: "Reconquête après un long silence",
   petit_achat: "Élargir à plus d'équipes",

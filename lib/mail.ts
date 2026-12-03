@@ -7,6 +7,7 @@ import { DELAI_RESULTAT, aSuivre, fichesEtDecisions } from "./signaux";
 // Envoi gratuit via Resend (3 000 mails/mois offerts). Contient seulement les codes clients pseudonymisés.
 
 const MODELES: Record<string, string> = {
+  proposition: "Demande une proposition",
   bilan_saison: "Bilan + prochaine édition",
   reconquete: "Reconquête",
   petit_achat: "Élargir à plus d'équipes",

@@ -2,7 +2,7 @@
 // Le texte du mail n'est jamais stocké : seuls le résultat et les mots trouvés le sont.
 
 export type Classement = {
-  resultat: "interesse" | "refus" | "incompris" | "absence";
+  resultat: "demande" | "interesse" | "refus" | "incompris" | "absence";
   mots: string[];
   rappel: string | null; // AAAA-MM-JJ
   rappelDevine: boolean; // vrai si le client n'a pas donné de date (Rebond propose +14 jours)
@@ -36,7 +36,7 @@ const REFUS_FAIBLE = ["pas le moment", "pas cette annee", "pas de budget", "plus
 const INTERET = ["interesse", "interessee", "interessant", "volontiers", "avec plaisir", "pourquoi pas", "ok pour", "d accord",
   "partant", "partante", "rappeler", "rappelez", "recontacter", "recontactez", "revenir vers", "rendez-vous", "rendez vous", "rdv",
   "un appel", "un echange", "echanger", "en discuter", "discutons", "disponible", "dispo", "bonne idee", "oui", "on y va", "on repart",
-  "refaire", "renouveler", "nouveau challenge", "nouvelle edition", "devis", "proposition"];
+  "refaire", "renouveler", "nouveau challenge", "nouvelle edition"];
 
 const RAISONS: [string, string[]][] = [
   ["Budget", ["budget", "moyens", "cout", "trop cher", "tarif", "restriction"]],
@@ -45,6 +45,12 @@ const RAISONS: [string, string[]][] = [
   ["A choisi une autre solution", ["autre prestataire", "autre solution", "en interne", "concurrent", "deja une solution"]],
   ["Calendrier, mauvais moment", ["pour le moment", "pas maintenant", "pas le moment", "pas cette annee", "calendrier", "periode", "charge", "reorganisation", "plus tard", "pas prioritaire"]],
 ];
+
+// Le client demande ce qu'on lui propose : il attend une réponse de Biped, pas un rappel dans 2 semaines.
+const DEMANDE = ["proposez", "proposer", "propose", "proposition", "propositions", "devis", "tarif", "tarifs", "prix", "combien",
+  "coute", "coutent", "cout", "que vous me", "qu est ce que vous", "qu est-ce que vous", "plus d infos", "plus d information",
+  "plus d informations", "en savoir plus", "details", "conditions", "plaquette", "brochure", "offre", "offres", "formules", "formule",
+  "envoyez-moi", "envoyez moi", "pouvez-vous m envoyer", "pouvez vous m envoyer", "quelles options", "quels formats"];
 
 const MOIS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
 
@@ -125,6 +131,11 @@ function classerBrut(brut: string, objet: string, aujourdhui: string, autoSubmit
   if (refusFort.length && !(date && veutRappel)) {
     const { r, k } = raisonDe();
     return { ...vide, resultat: "refus", mots: [...new Set([...refusFort, ...(k ? [k] : [])])], raison: r };
+  }
+  // Demande une proposition : à traiter cette semaine (Rebond prépare la réponse)
+  const demande = DEMANDE.filter((k) => avec(sansNegation, k));
+  if (demande.length && !(refusFaible.length && !interet.length)) {
+    return { resultat: "demande", mots: [...interet, ...demande, ...(date ? [date.mot] : [])], rappel: date?.date ?? null, rappelDevine: false, raison: null };
   }
   // Intéressé, ou "pas maintenant mais rappelez-moi en mars" : on rappellera à la date dite
   if (interet.length || (date && (veutRappel || refusFaible.length))) {
