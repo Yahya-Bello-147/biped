@@ -1,4 +1,4 @@
-import type { Fiche } from "./donnees";
+import type { Fiche, Vecu } from "./donnees";
 import type { Decision } from "./signaux";
 
 // Étape 4 de l'agent : rédiger la relance. Pas d'IA payante : 4 modèles de texte,
@@ -36,12 +36,70 @@ export function choisirModele(f: Fiche): Modele {
   return "saison";
 }
 
-export function redigerRelance(f: Fiche, d?: Decision): Relance {
-  const r = redigerBase(f);
+export function redigerRelance(f: Fiche, d?: Decision, v?: Vecu | null): Relance {
+  const r = redigerBase(f, v ?? null);
   return d ? adapterAuxSignaux(r, d) : r;
 }
 
-function redigerBase(f: Fiche): Relance {
+// « 1 588 888 » -> « 1,6 million de pas » ; « 829 195 » -> « 829 000 pas »
+function pasLisibles(p: number) {
+  if (p >= 1_000_000) {
+    const m = (Math.round(p / 100_000) / 10).toString().replace(".", ",");
+    return `${m} million${p >= 2_000_000 ? "s" : ""} de pas`;
+  }
+  return `${Math.round(p / 1000)} 000 pas`;
+}
+
+function auProfitDe(cause: string) {
+  if (/^(La|Le|Les) /.test(cause)) return `au profit de ${cause.replace(/^La /, "la ").replace(/^Les /, "les ").replace(/^Le /, "le ")}`;
+  if (/^Association /.test(cause)) return `au profit de l'association ${cause.slice(12)}`;
+  if (/^(Institut|AFM|APF)/.test(cause)) return `au profit de l'${cause}`;
+  return `au profit de l'association ${cause}`;
+}
+
+// Le petit résumé du challenge vécu, qui ouvre la relance (vide si Rebond ne sait rien de plus que l'achat)
+export function resumeVecu(v: Vecu | null): { phrase: string; objet: string | null; remplace: boolean } | null {
+  if (!v) return null;
+  const quand = v.mois ? moisAnnee(`${v.mois}-01`) : null;
+  if (v.source === "appli" && v.participants && v.pas && quand) {
+    const nom = v.challenge && v.challenge !== "challenge Biped" ? v.challenge : "challenge Biped";
+    const qui = v.participants > 1 ? `${v.participants} de vos collaborateurs` : "un de vos collaborateurs";
+    const equipes = v.equipes && v.equipes > 1 ? `, répartis en ${v.equipes} équipes,` : "";
+    const activites = v.activites && v.activites > 1 ? ` et ${v.activites} activités sportives` : "";
+    const cause = v.cause ? `, ${auProfitDe(v.cause)}` : "";
+    const verbe = v.participants > 1 ? "ont relevé" : "a relevé";
+    return {
+      phrase: `En ${quand}, ${qui}${equipes} ${verbe} le ${nom} avec Biped. Ensemble, ils ont fait ${pasLisibles(v.pas)}${activites}${cause}. Encore bravo à eux !`,
+      objet: `Vos ${pasLisibles(v.pas)} pour le ${nom}, on remet ça ?`,
+      remplace: true,
+    };
+  }
+  if (v.source === "bilan" && v.retour && quand) {
+    return { phrase: `Lors de notre bilan de ${quand}, vous nous aviez dit que ${v.retour} : merci encore pour cette belle énergie !`, objet: null, remplace: false };
+  }
+  return null;
+}
+
+function redigerBase(f: Fiche, v: Vecu | null): Relance {
+  const base = redigerSansVecu(f);
+  const rv = resumeVecu(v);
+  if (!rv) return base;
+  // Seule la 1re phrase générique change : elle est remplacée par le résumé (chiffres de l'appli)
+  // ou complétée par le retour du bilan. Le reste du modèle ne bouge pas.
+  const blocs = base.texte.split("\n\n");
+  const premiere = blocs[1].match(/^[^.]*\./)?.[0] ?? "";
+  const suite = blocs[1].slice(premiere.length).trim();
+  // Le résumé forme son propre paragraphe, la suite du modèle passe au paragraphe suivant
+  const ouverture = rv.remplace ? rv.phrase : `${premiere} ${rv.phrase}`;
+  const apres = rv.remplace && base.modele === "reconquete"
+    ? "Nous ne nous sommes pas reparlé depuis, et j'aimerais savoir ce que vos équipes en ont retenu."
+    : suite;
+  blocs.splice(1, 1, ...[ouverture, apres].filter(Boolean));
+  const garderObjet = base.modele === "petit_achat" || base.modele === "bilan_saison";
+  return { ...base, objet: rv.objet && !garderObjet ? rv.objet : base.objet, texte: blocs.join("\n\n") };
+}
+
+function redigerSansVecu(f: Fiche): Relance {
   const modele = choisirModele(f);
   const quand = moisAnnee(f.dernier_achat);
   const challenge = nomChallenge(f);
@@ -106,9 +164,11 @@ function adapterAuxSignaux(r: Relance, d: Decision): Relance {
 }
 
 // Fiabilité : chaque nombre du texte doit venir de la fiche du client. Sinon la relance est bloquée.
-export function verifierChiffres(r: Relance, f: Fiche) {
+export function verifierChiffres(r: Relance, f: Fiche, v?: Vecu | null) {
   const autorises = new Set<string>(["20"]); // « 20 minutes » fait partie du modèle
-  const faits = [f.dernier_achat, String(f.dernier_montant), String(f.montant_total), f.derniere_saison ?? "", f.dernier_challenge ?? ""];
+  const rv = resumeVecu(v ?? null); // chiffres du challenge vécu (appli ou bilan)
+  const faits = [f.dernier_achat, String(f.dernier_montant), String(f.montant_total), f.derniere_saison ?? "", f.dernier_challenge ?? "",
+    rv?.phrase ?? "", rv?.objet ?? ""];
   for (const x of faits) for (const n of x.match(/\d+/g) ?? []) autorises.add(String(Number(n)));
   const trouves = [...`${r.objet} ${r.texte}`.matchAll(/\d+/g)].map((m) => String(Number(m[0])));
   const inconnus = [...new Set(trouves.filter((n) => !autorises.has(n)))];

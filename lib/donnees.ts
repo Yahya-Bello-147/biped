@@ -39,3 +39,22 @@ export async function fichesClients(dateRef: string): Promise<Fiche[]> {
   if (error) throw new Error(error.message);
   return data as Fiche[];
 }
+
+// Ce que le client a vécu à son dernier challenge (table vecu, préparée sur le PC de Biped : totaux par entreprise, aucun nom)
+export type Vecu = {
+  code: string;
+  source: "appli" | "bilan";
+  challenge: string | null;
+  mois: string | null; // AAAA-MM
+  participants: number | null;
+  equipes: number | null;
+  pas: number | null;
+  activites: number | null;
+  cause: string | null;
+  retour: string | null;
+};
+
+export async function vecuParCode(): Promise<Map<string, Vecu>> {
+  const { data } = await client().from("vecu").select("*");
+  return new Map(((data ?? []) as Vecu[]).map((v) => [v.code, v]));
+}
