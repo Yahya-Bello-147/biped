@@ -69,6 +69,8 @@ MOTS_AUTORISES = {  # mots avec majuscule qui ne sont pas des noms de personnes
     "relance", "relancer", "envoyer", "envoi", "rdv", "point", "suivi", "premier", "contact", "la", "le", "les", "un", "une",
     "pierre", "hugues", "client", "contact", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "janvier", "fevrier", "mars",
     "avril", "mai", "juin", "juillet", "aout", "septembre", "novembre", "decembre", "sante", "numerique", "france", "paris",
+    "call", "cause", "tech", "team", "squad", "cool", "mise", "controle", "cancer", "fondation", "booster", "united", "heroes",
+    "vendee", "paca", "nantes", "belgique", "mayenne", "baule", "lyon", "bordeaux", "lille", "rennes", "angers", "toulouse",
 }
 
 
@@ -86,22 +88,48 @@ def texte_brut(t):
 
 def premiere_phrase(t):
     t = texte_brut(t)
+    t = re.split(r"-{3,}\s*(message d.origine|original message)|_{5,}|\bDe ?: .{0,80}Envoy", t, flags=re.I)[0]
+    # formule de politesse au début (« Bonjour Marie, ») : sans intérêt pour le résumé
+    t = re.sub(r"^\s*(bonjour|hello|salut|bonsoir|cher|chère|madame|monsieur)\b[^,.!:]{0,40}[,.!:]+\s*", "", t, flags=re.I)
     m = re.match(r"(.{20,}?[.!?])(\s|$)", t)
-    return (m.group(1) if m else t).strip(" .")
+    return (m.group(1) if m else t).strip(" .,")
+
+
+# Tâches créées par les outils d'automatisation (campagnes e-mail, LinkedIn) : pas un vrai échange
+AUTOMATIQUE = re.compile(r"(opened|clicked|skipped|deleted|replied|bounced|sent|accepted|visited|enrolled|unsubscribed).{0,40}(from|in|to) campaign|\bcampaign\b|\bsequence\b", re.I)
 
 
 def anonymiser(t, noms_interdits):
-    t = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "[e-mail]", t)
+    societes, personnes, entreprises = noms_interdits
+    t = re.sub(r"[\w.+-]+@[\w-]+(\.[\w.]+)?", "[e-mail]", t)
     t = re.sub(r"https?://\S+|www\.\S+", "[lien]", t)
-    t = re.sub(r"(\+33|0)\s?[1-9]([\s.-]?\d{2}){4}", "[tél]", t)
+    t = re.sub(r"(\+33\s?(\(0\))?|0)\s?[1-9]([\s.-]?\d{2}){4}", "[tél]", t)
     t = re.sub(r"\b(M\.|Mme|Mlle|Monsieur|Madame)\s+[A-ZÀ-Ý][\w'-]+", "[contact]", t)
-    for nom, rempl in noms_interdits:
-        t = re.sub(rf"(?<![\w]){re.escape(nom)}(?![\w])", rempl, t, flags=re.I)
+    if societes is not None:
+        t = societes.sub("[client]", t)
+    # mot avec majuscule qui est un prénom ou un nom de contact HubSpot -> [contact]
+    def nom_propre(m):
+        x = sans_accents(m.group(0))
+        return "[contact]" if x in personnes else "[entreprise]" if x in entreprises else m.group(0)
+    t = re.sub(r"\b[A-ZÀ-Ý][\w'-]+", nom_propre, t)
+    # prénom écrit sans majuscule (« relance cassandre ») : seulement s'il n'est jamais un mot courant
+    t = re.sub(r"\b[a-zà-ÿ][\w'-]{2,}", lambda m: "[contact]" if sans_accents(m.group(0)) in personnes else m.group(0), t)
     # « Prénom Nom » inconnu (2 mots à majuscule qui ne sont pas des mots courants) -> [contact]
     def personne(m):
         mots = m.group(0).split()
         return m.group(0) if all(sans_accents(x) in MOTS_AUTORISES for x in mots) else "[contact]"
-    return re.sub(r"\b[A-ZÀ-Ý][a-zà-ÿ'-]{1,}(?:[ -][A-ZÀ-Ý][a-zà-ÿ'-]{1,})+\b", personne, t)
+    t = re.sub(r"\b[A-ZÀ-Ý][a-zà-ÿ'-]{1,}(?:[ -][A-ZÀ-Ý][a-zà-ÿ'-]{1,})+\b", personne, t)
+    return re.sub(r"\[contact\](?:[ -]\[contact\])+", "[contact]", t)
+
+
+ABREVIATIONS = [(r"\bOR\b", "Octobre Rose"), (r"\bMOV\b", "Movember"), (r"\bMov\b", "Movember"), (r"\bLK\b", "LinkedIn"),
+                (r"\bprez\b", "présentation"), (r"\bcompo\b", "composition")]
+
+
+def deplier(t):
+    for a, b in ABREVIATIONS:
+        t = re.sub(a, b, t)
+    return t
 
 
 def couper(t, n=140):
@@ -128,28 +156,61 @@ def etiquettes(t):
 
 
 def resumer(titre, corps, noms_interdits):
-    titre = couper(anonymiser(texte_brut(titre), noms_interdits), 80)
-    resume = couper(anonymiser(premiere_phrase(corps), noms_interdits))
+    if AUTOMATIQUE.search(texte_brut(titre) or premiere_phrase(corps)):
+        return "Campagne automatique (e-mail ou LinkedIn)", "", []
+    titre = couper(deplier(anonymiser(texte_brut(titre), noms_interdits)), 80)
+    resume = couper(deplier(anonymiser(premiere_phrase(corps), noms_interdits)))
     if sans_accents(resume) == sans_accents(titre):
         resume = ""
     return titre, resume, etiquettes(f"{titre} {resume} {texte_brut(corps)}")
 
 
+def mots_courants(hs):
+    """Mots plus souvent écrits en minuscules qu'avec une majuscule dans les échanges : des mots courants, pas des noms."""
+    minus, majus = {}, {}
+    fichiers = [hs / "Bruts_autres_activites" / f for f in
+                ("hubspot_calls_raw.jsonl.gz", "hubspot_meetings_raw.jsonl.gz", "hubspot_tasks_raw.jsonl.gz")]
+    fichiers += sorted((hs / "Bruts_notes").glob("hubspot_notes_raw_part*.jsonl.gz"))
+    for f in fichiers:
+        with gzip.open(f, "rt", encoding="utf-8") as g:
+            for ligne in g:
+                p = json.loads(ligne).get("properties") or {}
+                for k in ("hs_task_subject", "hs_task_body", "hs_call_title", "hs_call_body", "hs_meeting_title",
+                          "hs_meeting_body", "hs_note_body"):
+                    t = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+|https?://\S+|www\.\S+", " ", texte_brut(p.get(k)))
+                    for mot in re.findall(r"(?<![\w'-])[\wà-ÿÀ-Ý][\w'-]{2,}", t):
+                        d = majus if mot[0].isupper() else minus
+                        x = sans_accents(mot)
+                        d[x] = d.get(x, 0) + 1
+    return {m for m, n in minus.items() if n >= 2 and n >= majus.get(m, 0)}
+
+
 def noms_a_retirer(hs, societes):
-    """Noms d'entreprises (-> [client]) et de contacts HubSpot si l'export existe (-> [contact])."""
+    """Noms des entreprises clientes (-> [client]) et prénoms/noms des contacts HubSpot (-> [contact])."""
     vides = {"groupe", "group", "france", "societe", "association", "cabinet", "the", "de", "du", "des", "la", "le", "les", "et"}
-    noms = []
+    noms = set()
     for nom in societes.dropna():
-        noms.append((nom.strip(), "[client]"))
-        noms += [(m, "[client]") for m in re.findall(r"[\w'-]{4,}", nom) if sans_accents(m) not in vides | MOTS_AUTORISES]
+        noms.add(nom.strip())
+        noms |= {m for m in re.findall(r"[\w'-]{4,}", nom) if sans_accents(m) not in vides | MOTS_AUTORISES}
+    motif = re.compile(r"(?<![\w])(" + "|".join(re.escape(n) for n in sorted(noms, key=len, reverse=True)) + r")(?![\w])", re.I) if noms else None
+    personnes, entreprises = set(), set()
     for f in sorted(hs.glob("hubspot_contacts*.csv")):
         c = pd.read_csv(f, usecols=lambda x: x in {"firstname", "lastname"}, dtype=str, low_memory=False)
         for col in ["lastname", "firstname"]:
             if col in c:
-                noms += [(n.strip(), "[contact]") for n in c[col].dropna().unique()
-                         if len(n.strip()) >= 3 and sans_accents(n.strip()) not in MOTS_AUTORISES]
-    # les plus longs d'abord (« Jean-Marc » avant « Jean »)
-    return sorted(set(noms), key=lambda x: -len(x[0]))
+                for n in c[col].dropna().unique():
+                    for mot in re.findall(r"[\w'-]{3,}", n):
+                        if sans_accents(mot) not in MOTS_AUTORISES:
+                            personnes.add(sans_accents(mot))
+    # toutes les autres entreprises de HubSpot (prospects, partenaires…) : nom propre -> [entreprise]
+    for f in sorted(hs.glob("hubspot_companies_part*.csv")):
+        c = pd.read_csv(f, usecols=lambda x: x == "name", dtype=str, low_memory=False)
+        for n in c["name"].dropna().unique():
+            for mot in re.findall(r"[\w'-]{4,}", n):
+                if sans_accents(mot) not in MOTS_AUTORISES | vides:
+                    entreprises.add(sans_accents(mot))
+    courants = mots_courants(hs)
+    return motif, personnes - courants, entreprises - personnes - courants
 
 
 def jour(s):
@@ -252,6 +313,11 @@ def main(racine):
     clients.to_csv(sortie / "clients.csv", index=False)
     d[["code", "date", "montant", "offre", "challenge", "saison"]].sort_values(["code", "date"]).to_csv(
         sortie / "achats.csv", index=False)
+    # Messages types (le même texte envoyé à beaucoup de clients) : sans intérêt pour le résumé
+    repetes = it["resume"].value_counts()
+    it.loc[it["resume"].isin(repetes[repetes >= 5].index), "resume"] = ""
+    repetes = it["titre"].value_counts()
+    it.loc[it["titre"].isin(repetes[repetes >= 5].index) & (it["type"] == "note"), "titre"] = "Message type envoyé à plusieurs clients"
     it = it[["code", "type", "date", "cree_le", "termine_le", "statut", "titre", "resume", "etiquettes"]]
     it.sort_values(["code", "date"]).to_csv(sortie / "interactions.csv", index=False)
     # Fichier de contrôle : exactement ce qui partira en ligne, avec les mots à vérifier en premier
