@@ -3,6 +3,8 @@ import { client, vecuParCode } from "./donnees";
 import { redigerRelance, verifierChiffres } from "./relances";
 import { aSuivre, fichesEtDecisions, resumeSignaux } from "./signaux";
 
+export const DEJA_TRAITE_JOURS = 45;
+
 // La boucle complète de l'agent : lire, repérer, scorer, lire les signaux, rédiger, mettre en file de validation.
 export async function lancerAgent(declencheur: "manuel" | "cron") {
   const sb = client();
@@ -30,7 +32,13 @@ export async function lancerAgent(declencheur: "manuel" | "cron") {
   // 4. Décider : relancer, attendre (contact récent) ou décaler (rappel promis)
   const enPause = reperes.filter((x) => x.decision.etat === "pause");
   const decales = reperes.filter((x) => x.decision.etat === "rappel");
-  const aRelancer = reperes.filter((x) => x.decision.etat === "relancer" && !codesProposition.has(x.fiche.code));
+  // Un client dont la relance vient d'être validée ou rejetée par le commercial n'est pas reproposé avant 45 jours
+  const depuis = new Date(Date.now() - DEJA_TRAITE_JOURS * 86_400_000).toISOString();
+  const { data: traitees } = await sb.from("relances").select("code").in("statut", ["validee", "rejetee"]).gte("traite_le", depuis);
+  const dejaTraites = new Set((traitees ?? []).map((r) => r.code as string));
+  const aRelancer = reperes.filter((x) => x.decision.etat === "relancer" && !codesProposition.has(x.fiche.code) && !dejaTraites.has(x.fiche.code));
+  const ecartes = reperes.filter((x) => x.decision.etat === "relancer" && dejaTraites.has(x.fiche.code)).length;
+  if (ecartes) journal.push(`${ecartes} déjà validés ou rejetés il y a moins de ${DEJA_TRAITE_JOURS} jours : pas reproposés`);
   if (enPause.length) journal.push(`${enPause.length} en pause : échange avec le client il y a moins de 45 jours`);
   if (decales.length) journal.push(`${decales.length} décalés à la date de rappel promise par le client`);
 
