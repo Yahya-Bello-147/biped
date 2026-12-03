@@ -8,6 +8,13 @@ export const dynamic = "force-dynamic";
 
 const euros = (n: number) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(n) + " €";
 const TYPE_HS: Record<string, string> = { appel: "Appel noté dans HubSpot", reunion: "Réunion notée dans HubSpot", note: "Note HubSpot", tache: "Tâche HubSpot terminée" };
+const TYPE_COURT: Record<string, string> = { appel: "Appel", reunion: "Réunion", note: "Note", tache: "Tâche" };
+const COULEUR: Record<string, string> = {
+  "Frein : budget": "orange", "Participation faible": "orange", "Pas intéressé": "orange", "Nouvel interlocuteur": "orange",
+  "Intéressé": "vert", "Devis accepté": "vert", "Rappel promis": "vert",
+};
+// « À retenir » : les étiquettes qui comptent pour la relance, dans cet ordre
+const A_RETENIR = ["Pas intéressé", "Intéressé", "Rappel promis", "Frein : budget", "Participation faible", "Nouvel interlocuteur", "Devis accepté"];
 const SOURCE: Record<string, string> = { bilan: "Bilan du challenge", rdv: "Rendez-vous" };
 
 // Points de chaque raison du score (mêmes règles que la fonction SQL + les signaux)
@@ -27,7 +34,7 @@ export default async function FicheClient({ params }: { params: Promise<{ code: 
   const sb = client();
   const [tous, { data: inter }, { data: relances }] = await Promise.all([
     fichesEtDecisions(aujourdhui),
-    sb.from("interactions").select("type, date, termine_le").eq("code", code).lte("date", aujourdhui).order("date", { ascending: false }).limit(40),
+    sb.from("interactions").select("type, date, termine_le, titre, resume, etiquettes").eq("code", code).lte("date", aujourdhui).order("date", { ascending: false }).limit(40),
     sb.from("relances").select("id, statut, cree_le, traite_le, raison_rejet").eq("code", code).order("cree_le", { ascending: false }).limit(5),
   ]);
   const x = tous.find((y) => y.fiche.code === code);
@@ -35,13 +42,23 @@ export default async function FicheClient({ params }: { params: Promise<{ code: 
   const { fiche: f, decision: d, signaux } = x;
 
   // Frise : comptes rendus + échanges HubSpot (sans les tâches non terminées), les plus récents d'abord
-  type Ev = { date: string; titre: string; hs: boolean; sig?: (typeof signaux)[number] };
+  type Ev = { date: string; titre: string; hs: boolean; type?: string; resume?: string | null; etiquettes?: string[]; sig?: (typeof signaux)[number] };
   const evs: Ev[] = [
     ...signaux.map((s) => ({ date: s.date, titre: `${SOURCE[s.source]} (avec Pierre ou le fondateur)`, hs: false, sig: s })),
-    ...(inter ?? []).filter((i) => i.type !== "tache" || i.termine_le).map((i) => ({ date: i.date as string, titre: TYPE_HS[i.type] ?? i.type, hs: true })),
+    ...(inter ?? []).filter((i) => i.type !== "tache" || i.termine_le).map((i) => ({
+      date: i.date as string, hs: true, type: i.type as string,
+      // Titre et 1re phrase anonymisés (préparés sur le PC de Biped) ; à défaut, le type d'échange
+      titre: (i.titre as string | null) || TYPE_HS[i.type] || i.type, resume: i.resume as string | null,
+      etiquettes: (i.etiquettes as string[] | null) ?? [],
+    })),
   ].sort((a, b) => b.date.localeCompare(a.date));
   const vus = new Set<string>();
-  const frise = evs.filter((e) => { const k = `${e.date}${e.titre}`; if (vus.has(k)) return false; vus.add(k); return true; }).slice(0, 12);
+  const frise = evs.filter((e) => { const k = `${e.date}${e.titre}${e.resume ?? ""}`; if (vus.has(k)) return false; vus.add(k); return true; }).slice(0, 12);
+  const toutes = new Set([...evs.flatMap((e) => e.etiquettes ?? []), ...signaux.flatMap((g) => (g.freins ?? []).map((x) => (x === "budget" ? "Frein : budget" : x === "participation faible" ? "Participation faible" : x)))]);
+  const retenir = [
+    ...A_RETENIR.filter((x) => toutes.has(x)).map((x) => (x === "Frein : budget" ? "frein budget" : x.toLowerCase())),
+    ...(!f.bilan_fait ? ["pas de bilan fait après le dernier challenge"] : []),
+  ];
 
   return (
     <main>
@@ -55,11 +72,14 @@ export default async function FicheClient({ params }: { params: Promise<{ code: 
       <div className="fiche-grille">
         <section className="boite">
           <h2>Ce que disent les échanges</h2>
+          {retenir.length ? <div className="retenir"><b>À retenir :</b> {retenir.join(", ")}.</div> : null}
           {frise.length ? (
             <div className="frise">
               {frise.map((e, i) => (
                 <div key={i} className={`ev ${e.hs ? "hs" : ""}`}>
-                  <div className="d">{dateFr(e.date)} · {e.titre}</div>
+                  <div className="d">{dateFr(e.date)} · {e.type && e.titre !== TYPE_HS[e.type] ? <span className="type-ech">{TYPE_COURT[e.type] ?? e.type}</span> : null}{e.titre}</div>
+                  {e.resume ? <div className="resume-ech">{e.resume}</div> : null}
+                  {e.etiquettes?.length ? <div>{e.etiquettes.map((x) => <span key={x} className={`badge ${COULEUR[x] ?? "gris"}`} style={{ marginRight: 6 }}>{x}</span>)}</div> : null}
                   {e.sig && (
                     <Badges s={{
                       etat: "relancer", explication: "", dernier_echange: null, intention: e.sig.intention, freins: e.sig.freins,
@@ -73,7 +93,7 @@ export default async function FicheClient({ params }: { params: Promise<{ code: 
           ) : (
             <p className="petit">Aucun bilan, rendez-vous ou échange noté pour ce client.</p>
           )}
-          <p className="note">Les phrases des comptes rendus restent sur le poste de Biped. En ligne, l'agent ne garde que la date et les étiquettes.</p>
+          <p className="note">Le texte complet des échanges et des comptes rendus reste sur le poste de Biped. En ligne : le titre et la 1re phrase de chaque échange, anonymisés (noms, e-mails, téléphones retirés), et les étiquettes.</p>
         </section>
 
         <div>
